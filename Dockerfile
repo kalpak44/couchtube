@@ -7,7 +7,7 @@ COPY web/ ./
 RUN npm run build
 
 # Server: one static binary, standard library only.
-FROM golang:1.25.5-alpine AS server
+FROM golang:1.27.5-alpine AS server
 WORKDIR /src
 COPY server/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /couchtube .

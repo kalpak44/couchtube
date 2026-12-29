@@ -58,6 +58,9 @@ type account struct {
 	pending *devicePending
 	attempt int
 	watch   watchReporter
+
+	subsCache []string
+	subsAt    time.Time
 }
 
 func newAccount(dataDir string, client *http.Client) *account {
@@ -211,6 +214,7 @@ func (a *account) signOut() {
 	refresh := a.tok.Refresh
 	a.tok = tokenState{}
 	a.pending = nil
+	a.subsCache = nil
 	a.attempt++
 	_ = os.Remove(a.path)
 	a.mu.Unlock()

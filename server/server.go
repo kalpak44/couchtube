@@ -102,6 +102,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/signin", s.handleSignIn)
 	mux.HandleFunc("GET /api/account/feed/{feed}", s.handleAccountFeed)
 	mux.HandleFunc("GET /api/account/channels", s.handleAccountChannels)
+	mux.HandleFunc("GET /api/account/subscribed", s.handleAccountSubscribed)
+	mux.HandleFunc("POST /api/account/subscribe", s.handleAccountSubscribe)
 	mux.HandleFunc("POST /api/account/watch", s.handleAccountWatch)
 	mux.HandleFunc("DELETE /api/account", func(w http.ResponseWriter, r *http.Request) {
 		s.account.signOut()
@@ -324,6 +326,29 @@ func (s *server) handleAccountChannels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"channels": chans, "next": next})
+}
+
+func (s *server) handleAccountSubscribed(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.account.subscribedIDs()
+	if accountFail(w, err) {
+		return
+	}
+	writeJSON(w, map[string]any{"ids": ids})
+}
+
+func (s *server) handleAccountSubscribe(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+		On bool   `json:"on"`
+	}
+	if err := readJSON(r, &body); err != nil || !strings.HasPrefix(body.ID, "UC") || !channelIDRe.MatchString(body.ID) {
+		httpError(w, http.StatusBadRequest, errors.New("bad channel"))
+		return
+	}
+	if accountFail(w, s.account.setSubscribed(body.ID, body.On)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func accountFail(w http.ResponseWriter, err error) bool {

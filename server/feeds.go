@@ -252,6 +252,52 @@ func firstImage(v any) string {
 	return ""
 }
 
+// subscribedIDs is every channel the account follows, read once and cached,
+// so pages can show a correct Subscribe button without asking per channel.
+func (a *account) subscribedIDs() ([]string, error) {
+	a.mu.Lock()
+	if a.subsCache != nil && time.Since(a.subsAt) < 10*time.Minute {
+		ids := a.subsCache
+		a.mu.Unlock()
+		return ids, nil
+	}
+	a.mu.Unlock()
+	ids := []string{}
+	next := ""
+	for page := 0; page < 30; page++ {
+		chans, cont, err := a.accountChannels(next)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range chans {
+			ids = append(ids, c.ID)
+		}
+		if cont == "" || cont == next {
+			break
+		}
+		next = cont
+	}
+	a.mu.Lock()
+	a.subsCache, a.subsAt = ids, time.Now()
+	a.mu.Unlock()
+	return ids, nil
+}
+
+// setSubscribed subscribes or unsubscribes the account on YouTube itself.
+func (a *account) setSubscribed(id string, on bool) error {
+	endpoint := "subscription/unsubscribe"
+	if on {
+		endpoint = "subscription/subscribe"
+	}
+	if _, err := a.innertube(endpoint, map[string]any{"channelIds": []string{id}}); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.subsCache = nil
+	a.mu.Unlock()
+	return nil
+}
+
 // --- Writing watch history back ---------------------------------------------------------
 
 // watchSession reports one playback to YouTube the way TV clients do, so it

@@ -46,6 +46,20 @@ export const DEFAULTS = {
 let settings = clone(DEFAULTS);
 let subs = [];
 let account = { signedIn: false };
+// Signed in, Subscribe buttons reflect the YouTube account, not the local list.
+let accountSubs = null;
+
+async function loadAccountSubs() {
+  accountSubs = null;
+  if (!account.signedIn) return;
+  try {
+    const res = await api.accountSubscribed();
+    accountSubs = new Set(res.ids);
+  } catch (e) {
+    accountSubs = null;
+  }
+  window.dispatchEvent(new CustomEvent('ct:subs'));
+}
 const history = new Map();
 
 function clone(v) {
@@ -60,6 +74,7 @@ export async function loadState() {
     api.account().catch(() => ({ signedIn: false })),
   ]);
   account = acct;
+  loadAccountSubs();
   settings = Object.assign(clone(DEFAULTS), s);
   settings.sb = Object.assign(clone(DEFAULTS.sb), s.sb || {});
   subs = sb;
@@ -71,7 +86,9 @@ export function getAccount() {
 }
 
 export async function refreshAccount() {
+  const was = account.signedIn;
   account = await api.account();
+  if (account.signedIn !== was) loadAccountSubs();
   return account;
 }
 
@@ -91,10 +108,19 @@ export function getSubs() {
 }
 
 export function isSubscribed(id) {
+  if (account.signedIn && accountSubs) return accountSubs.has(id);
   return subs.some((s) => s.id === id);
 }
 
 export async function toggleSub(channel) {
+  if (account.signedIn) {
+    const on = !isSubscribed(channel.id);
+    await api.accountSubscribe(channel.id, on);
+    if (!accountSubs) accountSubs = new Set();
+    if (on) accountSubs.add(channel.id);
+    else accountSubs.delete(channel.id);
+    return on;
+  }
   if (isSubscribed(channel.id)) {
     subs = await api.unsubscribe(channel.id);
     return false;

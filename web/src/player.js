@@ -50,6 +50,8 @@ class Player {
       this.el.classList.toggle('osd-expanded', !!el.closest('.queue-row'));
     });
     this.ticker = setInterval(() => this.tick(), 250);
+    this.onSubs = () => this.syncSubscribe();
+    window.addEventListener('ct:subs', this.onSubs);
     this.saver = setInterval(() => this.saveProgress(false), 10000);
     this.reporter = setInterval(() => this.report(), 5000);
     this.load(this.queue[this.index], opts.start);
@@ -1032,6 +1034,7 @@ class Player {
     clearInterval(this.ticker);
     clearInterval(this.saver);
     clearInterval(this.reporter);
+    window.removeEventListener('ct:subs', this.onSubs);
     reportCast({ videoId: '', state: -1, volume: Math.round(this.video.volume * 100), muted: this.video.muted });
     clearTimeout(this.hideTimer);
     clearTimeout(this.seekTimer);

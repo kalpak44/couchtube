@@ -69,6 +69,7 @@ export function App() {
   const [signIn, setSignIn] = useState(false);
   useEvent('ct:account');
   useEvent('ct:history');
+  useEvent('ct:subs');
   const a = getAccount();
   const [first, second] = route.parts;
   const active = '/' + (first || '');

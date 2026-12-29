@@ -84,10 +84,14 @@ export function channelScreen(ctx, channelId) {
     }),
   );
 
+  window.addEventListener('ct:subs', syncSub);
   return {
     el,
     initialFocus() {
       return videos.el.querySelector('.card') || tabVideos;
+    },
+    destroy() {
+      window.removeEventListener('ct:subs', syncSub);
     },
   };
 }

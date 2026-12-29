@@ -25,6 +25,8 @@ export const api = {
   accountFeed: (feed, c) => req('GET', '/api/account/feed/' + feed + (c ? '?c=' + enc(c) : '')),
   accountChannels: (c) => req('GET', '/api/account/channels' + (c ? '?c=' + enc(c) : '')),
   watch: (report) => req('POST', '/api/account/watch', report),
+  accountSubscribed: () => req('GET', '/api/account/subscribed'),
+  accountSubscribe: (id, on) => req('POST', '/api/account/subscribe', { id, on }),
   subs: () => req('GET', '/api/subscriptions'),
   subscribe: (sub) => req('POST', '/api/subscriptions', sub),
   unsubscribe: (id) => req('DELETE', '/api/subscriptions/' + enc(id)),

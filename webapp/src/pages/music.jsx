@@ -14,6 +14,7 @@ import {
   toggleMusic,
 } from '../../../web/src/music.js';
 import { fmtDuration } from '../../../web/src/util.js';
+import { getAccount } from '../../../web/src/state.js';
 import { Icon } from '../components.jsx';
 import { navigate, useAsync } from '../lib.js';
 
@@ -129,7 +130,8 @@ export function MusicPage({ q }) {
   const [text, setText] = useState(q || '');
   const now = useMusic();
   useEffect(() => setText(q || ''), [q]);
-  const { data, error, loading } = useAsync(() => (q ? musicApi.search(q) : musicApi.home()), [q]);
+  const signedIn = getAccount().signedIn;
+  const { data, error, loading } = useAsync(() => (q ? musicApi.search(q) : musicApi.homeWithLibrary(signedIn)), [q, signedIn]);
   return (
     <div class="page music-page">
       <form

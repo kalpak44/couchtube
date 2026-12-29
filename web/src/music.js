@@ -38,10 +38,9 @@ export function musicState() {
   return state;
 }
 
-// fallbackArt is a smaller copy of the same artwork, tried once when the large
-// one fails: a video without hq720, or an image host refusing a large size.
+// fallbackArt is a smaller copy of the same artwork, tried once when the image
+// host refuses the large size.
 export function fallbackArt(src) {
-  if (src.indexOf('/hq720.jpg') > 0) return src.replace('/hq720.jpg', '/mqdefault.jpg');
   if (src.indexOf('=w544-h544') > 0) return src.replace('=w544-h544', '=w226-h226');
   return src;
 }
@@ -265,6 +264,14 @@ function mediaSession(it) {
 
 export const musicApi = {
   home: () => fetch('/api/music/home').then(json),
+  // The signed-in account's library; empty when signed out.
+  library: () => fetch('/api/music/library').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+  // Library shelves first, then YouTube Music's own.
+  homeWithLibrary: (signedIn) =>
+    Promise.all([signedIn ? musicApi.library() : Promise.resolve([]), musicApi.home()]).then(([lib, home]) => ({
+      title: home.title,
+      shelves: lib.concat(home.shelves),
+    })),
   search: (q) => fetch('/api/music/search?q=' + encodeURIComponent(q)).then(json),
   browse: (id) => fetch('/api/music/browse/' + encodeURIComponent(id)).then(json),
 };

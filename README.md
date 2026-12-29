@@ -15,7 +15,9 @@ guess, and the device remembers it.
 - SponsorBlock: segments are skipped or marked on the seek bar, per category
 - Music, like YouTube Music: its home shelves, search, albums, artists and
   playlists, audio-only playback that continues while you browse, a queue that
-  runs on as a radio, shuffle and repeat, and lock-screen controls on phones
+  runs on as a radio, shuffle and repeat, and lock-screen controls on phones.
+  Signed in, it opens with your library: recently played, liked music, your
+  playlists and artists
 - Works with the LG Magic Remote pointer and wheel as well as the arrow keys
 
 ## Screenshots

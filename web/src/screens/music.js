@@ -5,6 +5,7 @@ import { openNowPlaying } from '../nowplaying.js';
 import { toast } from '../ui.js';
 import { debounce, fmtDuration } from '../util.js';
 import { api } from '../api.js';
+import { getAccount } from '../state.js';
 
 // artImg falls back to the always-present small thumbnail when a video has no hq720.
 export function artImg(src, cls) {
@@ -91,7 +92,7 @@ export function musicScreen(ctx) {
   async function loadHome() {
     shelves.appendChild(h('div', { class: 'empty' }, 'Loading…'));
     try {
-      render(await musicApi.home());
+      render(await musicApi.homeWithLibrary(getAccount().signedIn));
       // Land on the first shelf unless the user has moved off the search box.
       const first = shelves.querySelector('.focusable');
       const cur = document.querySelector('.focused');

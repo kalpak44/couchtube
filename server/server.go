@@ -31,8 +31,9 @@ type server struct {
 	cast     *caster
 	account  *account
 
-	musicPages *cache[*MusicPage]
-	musicRadio *cache[[]MusicItem]
+	musicPages   *cache[*MusicPage]
+	musicRadio   *cache[[]MusicItem]
+	musicLibrary *cache[[]MusicShelf]
 }
 
 type channelPage struct {
@@ -67,8 +68,9 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 		sponsors: newCache[[]Segment](500),
 		feeds:    newCache[[]Item](500),
 
-		musicPages: newCache[*MusicPage](300),
-		musicRadio: newCache[[]MusicItem](300),
+		musicPages:   newCache[*MusicPage](300),
+		musicRadio:   newCache[[]MusicItem](300),
+		musicLibrary: newCache[[]MusicShelf](4),
 	}
 	s.cast = newCaster(cfg.castName, cfg.dataDir, s.client)
 	s.account = newAccount(cfg.dataDir, s.client)
@@ -95,6 +97,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/audio/{id}/index.m3u8", s.handleAudio)
 
 	mux.HandleFunc("GET /api/music/home", s.handleMusicHome)
+	mux.HandleFunc("GET /api/music/library", s.handleMusicLibrary)
 	mux.HandleFunc("GET /api/music/search", s.handleMusicSearch)
 	mux.HandleFunc("GET /api/music/browse/{id}", s.handleMusicBrowse)
 	mux.HandleFunc("GET /api/music/radio/{id}", s.handleMusicRadio)

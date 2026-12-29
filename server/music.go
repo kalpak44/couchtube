@@ -92,10 +92,11 @@ func bigThumb(v any) string {
 	if musicThumbSize.MatchString(u) {
 		return musicThumbSize.ReplaceAllString(u, "=w544-h544-l90-rj")
 	}
-	// A video's own thumbnail is 4:3 with the letterbox baked in; hq720 is 16:9
-	// and crops cleanly to a square. The apps fall back to mqdefault without it.
+	// A video's own thumbnail is 4:3 with the letterbox baked in. mqdefault is
+	// 16:9 and exists for every video; hq720 is sharper, but a video without it
+	// gets a grey placeholder image rather than an error, so it cannot fall back.
 	if m := videoThumbRe.FindStringSubmatch(u); m != nil {
-		return "https://i.ytimg.com/vi/" + m[1] + "/hq720.jpg"
+		return "https://i.ytimg.com/vi/" + m[1] + "/mqdefault.jpg"
 	}
 	return u
 }
@@ -457,7 +458,7 @@ func (s *server) handleMusicSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, page)
 }
 
-var musicBrowseRe = regexp.MustCompile(`^(MPRE|VL|UC|OLAK|RD|PL|FE)[A-Za-z0-9_-]{2,120}$`)
+var musicBrowseRe = regexp.MustCompile(`^(MPRE|VL|UC|OLAK|RD|PL|FE|LM|LL|WL)[A-Za-z0-9_-]{0,120}$`)
 
 // handleMusicBrowse opens an album, a playlist or an artist page.
 func (s *server) handleMusicBrowse(w http.ResponseWriter, r *http.Request) {
@@ -466,8 +467,17 @@ func (s *server) handleMusicBrowse(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, errors.New("bad browse id"))
 		return
 	}
-	if strings.HasPrefix(id, "PL") || strings.HasPrefix(id, "RD") || strings.HasPrefix(id, "OLAK") {
+	if strings.HasPrefix(id, "PL") || strings.HasPrefix(id, "RD") || strings.HasPrefix(id, "OLAK") || id == "LM" || id == "LL" || id == "WL" {
 		id = "VL" + id
+	}
+	// Liked music and the account's own playlists are private; signed in, they
+	// open through the account, and anything YouTube Music cannot read falls
+	// back to it too.
+	if s.account.signedIn() && privateIDs[id] {
+		if p, err := s.privatePlaylist(id); err == nil {
+			writeJSON(w, p)
+			return
+		}
 	}
 	page, err := s.musicPages.get("browse:"+id, fixed[*MusicPage](30*time.Minute), func() (*MusicPage, error) {
 		resp, err := s.music("browse", map[string]any{"browseId": id})
@@ -499,11 +509,32 @@ func (s *server) handleMusicBrowse(w http.ResponseWriter, r *http.Request) {
 		}
 		return p, nil
 	})
+	if (err != nil || !hasItems(page)) && s.account.signedIn() && strings.HasPrefix(id, "VL") {
+		if p, perr := s.privatePlaylist(id); perr == nil {
+			writeJSON(w, p)
+			return
+		}
+	}
 	if err != nil {
 		httpError(w, http.StatusBadGateway, err)
 		return
 	}
 	writeJSON(w, page)
+}
+
+// privateIDs are the playlists only the account itself can read.
+var privateIDs = map[string]bool{"VLLM": true, "VLLL": true, "VLWL": true, "VLSE": true}
+
+func hasItems(p *MusicPage) bool {
+	if p == nil {
+		return false
+	}
+	for _, sh := range p.Shelves {
+		if len(sh.Items) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // handleMusicRadio is what plays after a song: the playlist it came from, or

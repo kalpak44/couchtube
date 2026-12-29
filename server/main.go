@@ -20,6 +20,7 @@ type config struct {
 	addr       string
 	dataDir    string
 	webDir     string
+	webAppDir  string
 	ytdlp      string
 	maxProcs   int
 	autoUpdate bool
@@ -35,6 +36,7 @@ func main() {
 		addr:       env("LISTEN_ADDR", ":8080"),
 		dataDir:    env("DATA_DIR", "/data"),
 		webDir:     env("WEB_DIR", "/app/web"),
+		webAppDir:  env("WEBAPP_DIR", "/app/webapp"),
 		ytdlp:      env("YTDLP_PATH", "yt-dlp"),
 		maxProcs:   envInt("YTDLP_MAX_PROCS", 2),
 		autoUpdate: env("YTDLP_AUTO_UPDATE", "true") == "true",

@@ -537,18 +537,54 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 // --- Static app ------------------------------------------------------------------------
 
-// static serves the web app; unknown paths get index.html so a reload on any
-// in-app route still loads the app.
+// tvAgent matches the browsers of smart TVs and TV boxes: webOS, Tizen, Android
+// TV, Fire TV and the like. Everything else gets the phone and desktop app.
+var tvAgent = regexp.MustCompile(`(?i)web0s|webos|smart-?tv|tizen|hbbtv|netcast|viera|bravia|aquos|philipstv|nettv|vidaa|roku|crkey|googletv|android tv|\baft[a-z]{1,4}\b|\btv\b|large screen|playstation|xbox`)
+
+// chooseUI picks the app for an app page. ?ui=tv or ?ui=web overrides the
+// guess and is remembered in a cookie, for a device the guess gets wrong.
+func chooseUI(w http.ResponseWriter, r *http.Request) string {
+	if q := r.URL.Query().Get("ui"); q == "tv" || q == "web" {
+		http.SetCookie(w, &http.Cookie{Name: "ui", Value: q, Path: "/", MaxAge: 365 * 24 * 3600, SameSite: http.SameSiteLaxMode})
+		return q
+	}
+	if c, err := r.Cookie("ui"); err == nil && (c.Value == "tv" || c.Value == "web") {
+		return c.Value
+	}
+	if tvAgent.MatchString(r.UserAgent()) {
+		return "tv"
+	}
+	return "web"
+}
+
+func fileAt(dir, urlPath string) (string, bool) {
+	p := filepath.Join(dir, filepath.Clean("/"+urlPath))
+	info, err := os.Stat(p)
+	return p, err == nil && !info.IsDir()
+}
+
+// static serves both apps from one address: their own files by path, and for
+// any app page the index of the app that suits the device.
 func (s *server) static() http.Handler {
-	files := http.FileServer(http.Dir(s.cfg.webDir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		p := filepath.Join(s.cfg.webDir, filepath.Clean("/"+r.URL.Path))
-		if info, err := os.Stat(p); err != nil || info.IsDir() {
-			http.ServeFile(w, r, filepath.Join(s.cfg.webDir, "index.html"))
-			return
+		w.Header().Add("Vary", "User-Agent, Cookie")
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/web/"); ok {
+			if p, found := fileAt(s.cfg.webAppDir, rest); found {
+				http.ServeFile(w, r, p)
+				return
+			}
+		} else if r.URL.Path != "/" {
+			if p, found := fileAt(s.cfg.webDir, r.URL.Path); found {
+				http.ServeFile(w, r, p)
+				return
+			}
 		}
-		files.ServeHTTP(w, r)
+		if chooseUI(w, r) == "web" {
+			http.ServeFile(w, r, filepath.Join(s.cfg.webAppDir, "index.html"))
+		} else {
+			http.ServeFile(w, r, filepath.Join(s.cfg.webDir, "index.html"))
+		}
 	})
 }
 

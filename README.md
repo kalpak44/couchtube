@@ -1,7 +1,9 @@
 # CouchTube
 
-A self-hosted YouTube front end for TVs. Open it in the TV's browser, the way
-you would open Lampa, and drive it with the remote.
+A self-hosted YouTube front end. One address serves two apps: a TV's browser
+gets a remote-control app, the way you would open Lampa, and phones, tablets
+and computers get a responsive web app. `?ui=tv` or `?ui=web` overrides the
+guess, and the device remembers it.
 
 - Home rows, search with suggestions, channels, subscriptions and history,
   shared by every TV and browser in the house
@@ -56,9 +58,13 @@ Then open `http://<host>:8092` on the TV.
 
 ## Develop
 
+`web/` is the TV app, plain JavaScript for Chrome 68; `webapp/` is the phone and
+desktop app, Preact, which shares the API, state and format modules in `web/src`.
+
 ```sh
 cd web && npm ci && npm run watch
-cd server && DATA_DIR=../data WEB_DIR=../web/dist LISTEN_ADDR=:8080 go run .
+cd webapp && npm ci && npm run watch
+cd server && DATA_DIR=../data WEB_DIR=../web/dist WEBAPP_DIR=../webapp/dist LISTEN_ADDR=:8080 go run .
 ```
 
 The server needs `yt-dlp` and `deno` on the `PATH`.

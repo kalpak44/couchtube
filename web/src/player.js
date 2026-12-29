@@ -4,6 +4,7 @@ import { reportCast } from './cast.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
+import { CODEC_NAMES, PROFILE_NAMES, PROFILE_RANK, canPlay, pickCodec, pickCodecReason } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
 import { fmtAge, fmtDuration, fmtViews, thumb } from './util.js';
 
@@ -22,72 +23,11 @@ export function activePlayer() {
   return active;
 }
 
+export { support, CODEC_NAMES, pickCodecReason } from './media.js';
+
 export function play(queue, index, opts) {
   if (active) active.close();
   active = new Player(queue, index, opts || {});
-}
-
-const nativeIsTypeSupported =
-  window.MediaSource && window.MediaSource.isTypeSupported ? window.MediaSource.isTypeSupported.bind(window.MediaSource) : null;
-
-function canPlay(codecs) {
-  return !!(nativeIsTypeSupported && nativeIsTypeSupported('video/mp4; codecs="' + codecs + '"'));
-}
-
-// TV browsers often under-report their decoders, and hls.js drops every level
-// the browser rejects. With "Show all qualities" on, video codecs are taken as
-// playable; one that really is not fails, and the player falls back.
-if (nativeIsTypeSupported) {
-  window.MediaSource.isTypeSupported = (type) =>
-    (getSettings().forceAll && /^video\/mp4/.test(type)) || nativeIsTypeSupported(type);
-}
-
-const PROFILE_RANK = { hdr: 3, vp9: 2, av1: 1, avc: 0 };
-const PROFILE_NAMES = { hdr: 'VP9 HDR', vp9: 'VP9', av1: 'AV1', avc: 'H.264' };
-
-// An unknown media query reads "not all"; older TV browsers then get the
-// benefit of the doubt and rely on decoder support alone.
-function hdrScreen() {
-  if (!window.matchMedia) return true;
-  const q = window.matchMedia('(dynamic-range: high)');
-  return q.media === 'not all' ? true : q.matches;
-}
-
-// support reports what this browser says it can decode and display, which is
-// what decides the format; shown in Settings and the Quality menu.
-export function support() {
-  const q = window.matchMedia && window.matchMedia('(dynamic-range: high)');
-  return {
-    h264: canPlay('avc1.640033'),
-    vp9: canPlay('vp09.00.51.08'),
-    vp9hdr: canPlay('vp09.02.51.10.01.09.16.09.00'),
-    av1: canPlay('av01.0.12M.10'),
-    hdrScreen: !q || q.media === 'not all' ? null : q.matches,
-    pixels: Math.round(screen.width * (window.devicePixelRatio || 1)) + '×' + Math.round(screen.height * (window.devicePixelRatio || 1)),
-  };
-}
-
-export const CODEC_NAMES = { hdr: 'HDR (VP9.2), up to 4K', vp9: 'VP9, up to 4K', avc: 'H.264, up to 1080p' };
-
-// pickCodec also says why, so a missing 4K or HDR option can be explained.
-export function pickCodecReason(pref) {
-  const s = support();
-  const codec = pickCodec(pref);
-  let why = '';
-  if (codec === 'avc' && pref !== 'avc') why = 'this browser reports no VP9 decoding';
-  else if (codec === 'vp9' && (pref === 'hdr' || pref === 'auto' || !pref)) {
-    why = !s.vp9hdr ? 'this browser reports no VP9 HDR decoding' : 'the screen reports no HDR; set Video format to HDR to force it';
-  }
-  return { codec, why };
-}
-
-function pickCodec(pref) {
-  const hdr = canPlay('vp09.02.51.10.01.09.16.09.00');
-  const vp9 = canPlay('vp09.00.51.08');
-  if (pref === 'hdr') return hdr ? 'hdr' : vp9 ? 'vp9' : 'avc';
-  if (pref === 'vp9') return vp9 ? 'vp9' : 'avc';
-  if (pref === 'avc') return 'avc';
-  return hdr && hdrScreen() ? 'hdr' : vp9 ? 'vp9' : 'avc';
 }
 
 class Player {
@@ -137,6 +77,7 @@ class Player {
     v.addEventListener('waiting', () => {
       this.setBusy(true);
       this.report();
+      this.onStall();
     });
     v.addEventListener('canplay', () => this.setBusy(false));
     v.addEventListener('timeupdate', () => this.renderBar());
@@ -329,6 +270,11 @@ class Player {
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (this.wantLevel) {
           const i = this.levelIndex(this.wantLevel.height, this.wantLevel.fps);
+          if (i >= 0) hls.currentLevel = i;
+        } else if (s.quality !== 'auto') {
+          // Best supported: the top level of the chosen format, held rather
+          // than left to the bandwidth estimate.
+          const i = this.bestLevel();
           if (i >= 0) hls.currentLevel = i;
         }
         this.tryPlay();
@@ -762,6 +708,40 @@ class Player {
   }
 
   // --- Menus -----------------------------------------------------------------------
+
+  bestLevel() {
+    const levels = (this.hls && this.hls.levels) || [];
+    let best = -1;
+    levels.forEach((l, i) => {
+      const b = levels[best];
+      if (!b || l.height > b.height || (l.height === b.height && (l.frameRate || 0) > (b.frameRate || 0)) ||
+        (l.height === b.height && (l.frameRate || 0) === (b.frameRate || 0) && l.bitrate > b.bitrate)) best = i;
+    });
+    return best;
+  }
+
+  // onStall steps a held quality down one level when the TV keeps running out
+  // of buffer, instead of stuttering at a level it cannot sustain.
+  onStall() {
+    const v = this.video;
+    if (!this.hls || this.hls.autoLevelEnabled || v.seeking || this.pendingSeek != null || v.currentTime < 2) return;
+    const now = Date.now();
+    this.stalls = (this.stalls || []).filter((t) => now - t < 20000);
+    this.stalls.push(now);
+    if (this.stalls.length < 3) return;
+    this.stalls = [];
+    const levels = this.hls.levels;
+    const cur = levels[this.hls.currentLevel];
+    if (!cur) return;
+    let lower = -1;
+    levels.forEach((l, i) => {
+      if (l.height < cur.height && (lower < 0 || l.height > levels[lower].height || (l.height === levels[lower].height && l.bitrate > levels[lower].bitrate))) lower = i;
+    });
+    if (lower < 0) return;
+    this.hls.currentLevel = lower;
+    toast('Lowered to ' + levelLabel(levels[lower]) + ' to stop buffering');
+    this.syncQuality();
+  }
 
   levelIndex(height, fps) {
     const levels = (this.hls && this.hls.levels) || [];

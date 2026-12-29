@@ -1,10 +1,15 @@
-# Web app: a static bundle for TV browsers.
+# Web apps: the TV app, and the phone and desktop app, which shares the TV
+# app's API, state and format modules from web/src.
 FROM node:26.15.1-alpine AS web
-WORKDIR /web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
-RUN npm run build
+WORKDIR /src
+COPY web/package.json web/package-lock.json web/
+COPY webapp/package.json webapp/package-lock.json webapp/
+RUN cd web && npm ci --no-audit --no-fund \
+ && cd ../webapp && npm ci --no-audit --no-fund
+COPY web/ web/
+COPY webapp/ webapp/
+RUN cd web && npm run build \
+ && cd ../webapp && npm run build
 
 # Server: one static binary, standard library only.
 FROM golang:1.27.5-alpine AS server
@@ -37,7 +42,8 @@ COPY --from=deno /deno /usr/local/bin/deno
 # Owned by the app user so the runtime update can replace it.
 COPY --from=ytdlp --chown=app:app /yt-dlp /opt/yt-dlp/yt-dlp
 COPY --from=server /couchtube /app/couchtube
-COPY --from=web /web/dist /app/web
+COPY --from=web /src/web/dist /app/web
+COPY --from=web /src/webapp/dist /app/webapp
 
 ENV LISTEN_ADDR=:8080 \
     DATA_DIR=/data \

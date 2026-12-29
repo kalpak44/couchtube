@@ -105,6 +105,8 @@ export function settingsScreen() {
         .catch(() => (codeValue.textContent = 'Unavailable'));
     add('cast', rowEl('Link with TV code', codeValue, loadCode, codeSub));
     loadCode();
+    // For a device taken for a TV by mistake; the server remembers the choice.
+    add('ui', rowEl('Phone and computer layout', 'Open', () => (location.href = '/?ui=web'), 'For browsers with a mouse or a touch screen'));
 
     list.appendChild(h('h2', { class: 'section-title' }, 'Playback'));
     const pick = pickCodecReason(s.codec);
@@ -132,6 +134,11 @@ export function settingsScreen() {
         'Lists every quality YouTube has, even ones this TV does not report; one it cannot play falls back',
       ),
     );
+    const starts = [
+      { value: 'best', label: 'Best supported', sub: 'The highest quality this TV can decode, lowered only if it keeps buffering' },
+      { value: 'auto', label: 'Automatic', sub: 'Starts by bandwidth and adapts as it plays' },
+    ];
+    add('quality', rowEl('Starting quality', label(starts, s.quality), choose('Starting quality', 'quality', starts)));
     const heights = HEIGHTS.map((v) => ({ value: v, label: v ? v + 'p' : 'Automatic' }));
     add('maxHeight', rowEl('Maximum quality', label(heights, s.maxHeight), choose('Maximum quality', 'maxHeight', heights)));
     const langs = LANGS.map(([value, l]) => ({ value, label: l }));

@@ -9,6 +9,9 @@ import { channelScreen } from './screens/channel.js';
 import { homeScreen } from './screens/home.js';
 import { historyScreen, subscriptionsScreen } from './screens/library.js';
 import { searchScreen } from './screens/search.js';
+import { musicScreen } from './screens/music.js';
+import { musicState, onMusic, toggleMusic } from './music.js';
+import { openNowPlaying } from './nowplaying.js';
 import { settingsScreen } from './screens/settings.js';
 
 // Arrow keys, OK and the LG/Samsung remote codes, plus desktop equivalents.
@@ -37,6 +40,7 @@ const KEYS = {
 const TABS = [
   ['home', 'Home', 'home', homeScreen],
   ['search', 'Search', 'search', searchScreen],
+  ['music', 'Music', 'music', musicScreen],
   ['subs', 'Subscriptions', 'subs', subscriptionsScreen],
   ['history', 'History', 'history', historyScreen],
   ['settings', 'Settings', 'settings', settingsScreen],
@@ -45,6 +49,7 @@ const TABS = [
 const ctx = {
   play: (queue, index) => play(queue, index),
   openChannel: (id) => openScreen(channelScreen(ctx, id)),
+  open: (screen) => openScreen(screen),
 };
 
 const stack = [];
@@ -60,6 +65,22 @@ const accountItem = h(
   accountAvatar,
   accountLabel,
 );
+// While music plays, the menu shows it above the profile; OK opens Now Playing.
+const nowArt = h('span', { class: 'nav-avatar now-art' });
+const nowLabel = h('span', { class: 'nav-label' });
+const nowItem = h('div', { class: 'nav-item now-item focusable hidden', onActivate: () => openNowPlaying(ctx) }, nowArt, nowLabel);
+let nowId = null;
+onMusic((s) => {
+  nowItem.classList.toggle('hidden', !s.current);
+  nowItem.classList.toggle('playing', s.playing);
+  if (!s.current || s.current.id === nowId) return;
+  nowId = s.current.id;
+  while (nowArt.firstChild) nowArt.removeChild(nowArt.firstChild);
+  if (s.current.thumb) nowArt.appendChild(h('img', { src: s.current.thumb, alt: '' }));
+  else nowArt.appendChild(icon('music'));
+  nowLabel.textContent = s.current.title;
+});
+
 const sidebar = h(
   'nav',
   { class: 'sidebar', dataset: { group: 'sidebar', column: '1' } },
@@ -74,6 +95,7 @@ const sidebar = h(
     navItems[key] = item;
     return item;
   }),
+  nowItem,
   accountItem,
 );
 const shell = h('div', { class: 'app' }, sidebar, host);
@@ -229,6 +251,8 @@ document.addEventListener('keydown', (e) => {
   if (k === 'back') return back();
   const layer = topLayer();
   if (layer.onKey && layer.onKey(k, e)) return;
+  // The remote's play button drives music while browsing.
+  if ((k === 'play' || k === 'pause' || k === 'playpause') && musicState().current) return toggleMusic();
   if (k === 'up' || k === 'down' || k === 'left' || k === 'right') move(k);
   else if (k === 'enter') activate();
   else if (k === 'pagedown') move('down');

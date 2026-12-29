@@ -30,6 +30,9 @@ type server struct {
 	feeds    *cache[[]Item]
 	cast     *caster
 	account  *account
+
+	musicPages *cache[*MusicPage]
+	musicRadio *cache[[]MusicItem]
 }
 
 type channelPage struct {
@@ -63,6 +66,9 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 		lists:    newCache[*flatPlaylist](200),
 		sponsors: newCache[[]Segment](500),
 		feeds:    newCache[[]Item](500),
+
+		musicPages: newCache[*MusicPage](300),
+		musicRadio: newCache[[]MusicItem](300),
 	}
 	s.cast = newCaster(cfg.castName, cfg.dataDir, s.client)
 	s.account = newAccount(cfg.dataDir, s.client)
@@ -86,6 +92,12 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/hls/p", s.handlePlaylist)
 	mux.HandleFunc("GET /api/hls/s", s.handleSegment)
 	mux.HandleFunc("GET /api/stream/{id}", s.handleProgressive)
+	mux.HandleFunc("GET /api/audio/{id}/index.m3u8", s.handleAudio)
+
+	mux.HandleFunc("GET /api/music/home", s.handleMusicHome)
+	mux.HandleFunc("GET /api/music/search", s.handleMusicSearch)
+	mux.HandleFunc("GET /api/music/browse/{id}", s.handleMusicBrowse)
+	mux.HandleFunc("GET /api/music/radio/{id}", s.handleMusicRadio)
 
 	mux.HandleFunc("GET /api/subscriptions", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.subs()) })
 	mux.HandleFunc("POST /api/subscriptions", s.handleSubscribe)

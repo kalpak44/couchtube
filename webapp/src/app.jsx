@@ -6,9 +6,11 @@ import { navigate, useEvent, useRoute } from './lib.js';
 import { ChannelPage, HistoryPage, HomePage, SearchPage, SubsPage } from './pages/browse.jsx';
 import { SettingsPage } from './pages/settings.jsx';
 import { WatchPage } from './pages/watch.jsx';
+import { CollectionPage, MIcon, MiniPlayer, MusicPage, NowPlayingPage } from './pages/music.jsx';
 
 const NAV = [
   ['/', 'Home', 'home'],
+  ['/music', 'Music', 'music'],
   ['/subs', 'Subscriptions', 'subs'],
   ['/history', 'History', 'history'],
   ['/settings', 'Settings', 'settings'],
@@ -77,6 +79,9 @@ export function App() {
   let page;
   if (first === 'watch' && second) page = <WatchPage id={second} params={route.params} />;
   else if (first === 'channel' && second) page = <ChannelPage id={second} />;
+  else if (first === 'music' && second === 'now') page = <NowPlayingPage />;
+  else if (first === 'music' && second === 'b' && route.parts[2]) page = <CollectionPage id={route.parts[2]} />;
+  else if (first === 'music') page = <MusicPage q={route.params.q || ''} />;
   else if (first === 'search') page = <SearchPage q={route.params.q || ''} />;
   else if (first === 'subs') page = <SubsPage tab={route.params.tab} />;
   else if (first === 'history') page = <HistoryPage />;
@@ -84,7 +89,7 @@ export function App() {
   else page = <HomePage key={'home' + a.signedIn} />;
 
   return (
-    <div class={'app' + (first === 'watch' ? ' watching' : '')}>
+    <div class={'app' + (first === 'watch' ? ' watching' : '') + (first === 'music' && second === 'now' ? ' now-playing' : '')}>
       <header class="top">
         <a class="logo" href="#/">
           <span class="logo-mark">
@@ -107,16 +112,17 @@ export function App() {
       <nav class="side">
         {NAV.map(([href, label, icon]) => (
           <a key={href} href={'#' + href} class={active === href ? 'on' : ''}>
-            <Icon name={icon} />
+            {icon === 'music' ? <MIcon name="music" /> : <Icon name={icon} />}
             <span>{label}</span>
           </a>
         ))}
       </nav>
       <main>{page}</main>
+      {!(first === 'music' && second === 'now') && first !== 'watch' && <MiniPlayer />}
       <nav class="bottom">
         {NAV.map(([href, label, icon]) => (
           <a key={href} href={'#' + href} class={active === href ? 'on' : ''}>
-            <Icon name={icon} />
+            {icon === 'music' ? <MIcon name="music" /> : <Icon name={icon} />}
             <span>{label}</span>
           </a>
         ))}

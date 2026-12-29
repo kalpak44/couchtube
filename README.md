@@ -13,6 +13,9 @@ guess, and the device remembers it.
 - Up to 4K, and HDR10 on TVs that decode VP9 Profile 2
 - Dubbed audio tracks, with a preferred language in Settings
 - SponsorBlock: segments are skipped or marked on the seek bar, per category
+- Music, like YouTube Music: its home shelves, search, albums, artists and
+  playlists, audio-only playback that continues while you browse, a queue that
+  runs on as a radio, shuffle and repeat, and lock-screen controls on phones
 - Works with the LG Magic Remote pointer and wheel as well as the arrow keys
 
 ## Screenshots

@@ -1,6 +1,7 @@
 import Hls from 'hls.js';
 import { api } from './api.js';
 import { reportCast } from './cast.js';
+import { pauseMusic } from './music.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
@@ -26,6 +27,7 @@ export function activePlayer() {
 export { support, CODEC_NAMES, pickCodecReason } from './media.js';
 
 export function play(queue, index, opts) {
+  pauseMusic();
   if (active) active.close();
   active = new Player(queue, index, opts || {});
 }

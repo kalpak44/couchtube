@@ -19,8 +19,10 @@ const options = {
   jsxImportSource: 'preact',
   outdir: 'dist',
   logLevel: 'info',
-  // The shared modules under ../web resolve their packages from this app.
+  // The shared modules under ../web resolve their packages from this app, so
+  // hls.js is bundled once rather than once per node_modules.
   nodePaths: ['node_modules'],
+  alias: { 'hls.js': './node_modules/hls.js' },
 };
 
 if (watch) {

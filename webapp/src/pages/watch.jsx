@@ -2,6 +2,7 @@ import Hls from 'hls.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
 import { PROFILE_NAMES, PROFILE_RANK, pickCodec } from '../../../web/src/media.js';
+import { pauseMusic } from '../../../web/src/music.js';
 import { SB_CATEGORIES, getSettings, isSubscribed, recordProgress, toggleSub } from '../../../web/src/state.js';
 import { fmtAge, fmtCount, fmtDuration, fmtViews } from '../../../web/src/util.js';
 import { Icon, VideoCard } from '../components.jsx';
@@ -36,6 +37,7 @@ class Session {
   }
 
   async start(startAt) {
+    pauseMusic();
     let info;
     try {
       info = await api.video(this.id);

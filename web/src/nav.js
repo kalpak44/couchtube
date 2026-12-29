@@ -91,12 +91,16 @@ export function move(dir) {
     if (all.length) focus(all[0]);
     return true;
   }
+  // A column like the side menu keeps Up and Down to itself, so they never
+  // slip into content that sits under it while it is expanded.
+  const column = (dir === 'up' || dir === 'down') && current.closest('[data-column]');
+  const candidates = column ? all.filter((el) => column.contains(el)) : all;
   const r = current.getBoundingClientRect();
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
   let best = null;
   let bestScore = Infinity;
-  for (const el of all) {
+  for (const el of candidates) {
     if (el === current) continue;
     const c = el.getBoundingClientRect();
     const ex = c.left + c.width / 2;

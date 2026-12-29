@@ -954,11 +954,15 @@ body {
   bottom: 0;
   padding: 8rem 4rem 2.5rem;
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.6) 40%, rgba(0, 0, 0, 0));
-  transform: translateY(19rem);
   transition: transform 0.3s var(--ease);
 }
 
-.osd-expanded .osd-bottom {
+/* The Up next row waits below the screen until focus moves into it. */
+.has-queue .osd-bottom {
+  transform: translateY(19rem);
+}
+
+.has-queue.osd-expanded .osd-bottom {
   transform: translateY(0);
 }
 
@@ -1070,15 +1074,41 @@ body {
 
 .sb-preview {
   position: absolute;
-  bottom: 2.25rem;
-  padding: 0.35rem 0.75rem;
+  bottom: 2.5rem;
+  width: 20rem;
+  transform: translateX(-50%);
+  text-align: center;
+  display: none;
+}
+
+.sb-thumb {
+  width: 100%;
+  height: 11.25rem;
+  border-radius: 0.6rem;
+  background-color: #000;
+  background-repeat: no-repeat;
+  box-shadow: 0 0 0 0.2rem #fff, 0 1rem 2.5rem rgba(0, 0, 0, 0.7);
+}
+
+.sb-time {
+  display: inline-block;
+  margin-top: 0.75rem;
+  padding: 0.3rem 0.8rem;
   border-radius: 0.4rem;
   background: #fff;
   color: #000;
-  font-size: 1.1rem;
-  font-weight: 600;
-  transform: translateX(-50%);
-  display: none;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.sb-chapter {
+  margin-top: 0.35rem;
+  font-size: 1rem;
+  color: #e6e9ee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0.1rem 0.4rem #000;
 }
 
 .seeking .sb-preview {
@@ -1234,4 +1264,157 @@ body {
 }
 .cat-poi_highlight {
   background: #ff1684;
+}
+
+/* --- Sign-in and casting ---------------------------------------------------------------- */
+
+.account-value {
+  display: flex;
+  align-items: center;
+}
+
+.account-value img {
+  width: 2rem;
+  height: 2rem;
+  margin-right: 0.75rem;
+  border-radius: 50%;
+}
+
+.cast-code {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.setting.focused .cast-code {
+  color: #000;
+}
+
+.signin-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46rem;
+  margin: -17rem 0 0 -23rem;
+  padding: 3rem;
+  box-sizing: border-box;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  text-align: center;
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.6);
+}
+
+.signin-panel h2 {
+  margin: 0 0 1.5rem;
+  font-size: 2rem;
+}
+
+.signin-panel p {
+  margin: 0.5rem 0;
+  font-size: 1.2rem;
+  color: var(--muted);
+}
+
+.signin-url {
+  font-size: 1.8rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.signin-code {
+  margin: 1rem 0 1.25rem;
+  font-size: 3.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.signin-note {
+  margin-bottom: 1.75rem;
+  font-size: 1.1rem;
+  color: var(--muted);
+}
+
+.dialog-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36rem;
+  margin: -9rem 0 0 -18rem;
+  padding: 3rem;
+  box-sizing: border-box;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  text-align: center;
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.6);
+}
+
+.dialog-panel h2 {
+  margin: 0 0 2.25rem;
+  font-size: 2rem;
+}
+
+.dialog-buttons .btn {
+  min-width: 9rem;
+  justify-content: center;
+  margin: 0 0.75rem;
+}
+
+/* The scrub preview carries its own time and chapter. */
+.seeking .osd-line {
+  visibility: hidden;
+}
+
+.menu-subtitle {
+  margin: -0.75rem 1rem 1.5rem;
+  font-size: 1.05rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.menu.has-subtitle .menu-list {
+  top: 11rem;
+}
+
+/* --- Account in the sidebar ------------------------------------------------------------- */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pushed to the bottom edge of the menu. */
+.account-item {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.nav-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.nav-avatar .icon {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.nav-avatar.signed-in {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 0.15rem rgba(255, 255, 255, 0.6);
+}
+
+.nav-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }

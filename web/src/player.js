@@ -1,5 +1,6 @@
 import Hls from 'hls.js';
 import { api } from './api.js';
+import { reportCast } from './cast.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
@@ -15,6 +16,10 @@ let active = null;
 
 export function setPlayerHooks(h) {
   hooks = h;
+}
+
+export function activePlayer() {
+  return active;
 }
 
 export function play(queue, index, opts) {
@@ -33,6 +38,34 @@ function hdrScreen() {
   if (!window.matchMedia) return true;
   const q = window.matchMedia('(dynamic-range: high)');
   return q.media === 'not all' ? true : q.matches;
+}
+
+// support reports what this browser says it can decode and display, which is
+// what decides the format; shown in Settings and the Quality menu.
+export function support() {
+  const q = window.matchMedia && window.matchMedia('(dynamic-range: high)');
+  return {
+    h264: canPlay('avc1.640033'),
+    vp9: canPlay('vp09.00.51.08'),
+    vp9hdr: canPlay('vp09.02.51.10.01.09.16.09.00'),
+    av1: canPlay('av01.0.12M.10'),
+    hdrScreen: !q || q.media === 'not all' ? null : q.matches,
+    pixels: Math.round(screen.width * (window.devicePixelRatio || 1)) + '×' + Math.round(screen.height * (window.devicePixelRatio || 1)),
+  };
+}
+
+export const CODEC_NAMES = { hdr: 'HDR (VP9.2), up to 4K', vp9: 'VP9, up to 4K', avc: 'H.264, up to 1080p' };
+
+// pickCodec also says why, so a missing 4K or HDR option can be explained.
+export function pickCodecReason(pref) {
+  const s = support();
+  const codec = pickCodec(pref);
+  let why = '';
+  if (codec === 'avc' && pref !== 'avc') why = 'this browser reports no VP9 decoding';
+  else if (codec === 'vp9' && (pref === 'hdr' || pref === 'auto' || !pref)) {
+    why = !s.vp9hdr ? 'this browser reports no VP9 HDR decoding' : 'the screen reports no HDR; set Video format to HDR to force it';
+  }
+  return { codec, why };
 }
 
 function pickCodec(pref) {
@@ -65,6 +98,7 @@ class Player {
     });
     this.ticker = setInterval(() => this.tick(), 250);
     this.saver = setInterval(() => this.saveProgress(false), 10000);
+    this.reporter = setInterval(() => this.report(), 5000);
     this.load(this.queue[this.index], opts.start);
   }
 
@@ -86,9 +120,13 @@ class Player {
       this.saveProgress(true);
       this.showOsd();
     });
-    v.addEventListener('waiting', () => this.setBusy(true));
+    v.addEventListener('waiting', () => {
+      this.setBusy(true);
+      this.report();
+    });
     v.addEventListener('canplay', () => this.setBusy(false));
     v.addEventListener('timeupdate', () => this.renderBar());
+    ['playing', 'pause', 'seeked', 'ended', 'volumechange'].forEach((e) => v.addEventListener(e, () => this.report()));
     v.addEventListener('progress', () => this.renderBar());
     v.addEventListener('ended', () => this.onEnded());
     v.addEventListener('click', () => {
@@ -107,10 +145,17 @@ class Player {
     this.marks = h('div', { class: 'sb-marks' });
     this.ticks = h('div', { class: 'sb-ticks' });
     this.knob = h('div', { class: 'sb-knob' });
-    this.preview = h('div', { class: 'sb-preview' });
+    this.previewThumb = h('div', { class: 'sb-thumb' });
+    this.previewTime = h('div', { class: 'sb-time' });
+    this.previewChapter = h('div', { class: 'sb-chapter' });
+    this.preview = h('div', { class: 'sb-preview' }, this.previewThumb, this.previewTime, this.previewChapter);
     this.seekbar = h(
       'div',
-      { class: 'seekbar focusable', onActivate: () => this.togglePlay() },
+      {
+        class: 'seekbar focusable',
+        // OK jumps to the scrubbed position at once; otherwise it toggles play.
+        onActivate: () => (this.pendingSeek != null ? this.commitSeek() : this.togglePlay()),
+      },
       h('div', { class: 'sb-track' }, this.buffered, this.marks, this.played, this.ticks),
       this.knob,
       this.preview,
@@ -412,6 +457,26 @@ class Player {
     });
   }
 
+  // A linked phone mirrors this: its seek bar, play button and volume.
+  report() {
+    if (!this.item) return;
+    const v = this.video;
+    const state = v.ended ? 0 : v.paused ? 2 : v.readyState < 3 ? 3 : 1;
+    reportCast({
+      videoId: this.item.id,
+      currentTime: v.currentTime || 0,
+      duration: this.duration(),
+      state,
+      volume: Math.round(v.volume * 100),
+      muted: v.muted,
+    });
+  }
+
+  remoteSeek(t) {
+    this.seekTo(t);
+    this.showOsd(this.seekbar);
+  }
+
   // --- Seeking ---------------------------------------------------------------------
 
   seekBy(dir) {
@@ -424,10 +489,11 @@ class Player {
     this.pendingSeek = Math.max(0, Math.min(base + dir * step, Math.max(0, this.duration() - 1)));
     this.renderBar();
     clearTimeout(this.seekTimer);
-    this.seekTimer = setTimeout(() => this.commitSeek(), 650);
+    this.seekTimer = setTimeout(() => this.commitSeek(), 1100);
   }
 
   commitSeek() {
+    clearTimeout(this.seekTimer);
     const t = this.pendingSeek;
     this.pendingSeek = null;
     if (t != null) this.seekTo(t);
@@ -458,9 +524,8 @@ class Player {
     const pct = d ? Math.min(100, (t / d) * 100) : 0;
     this.played.style.width = (d ? (v.currentTime / d) * 100 : 0) + '%';
     this.knob.style.left = pct + '%';
-    this.preview.style.left = pct + '%';
-    this.preview.textContent = fmtDuration(t);
     this.el.classList.toggle('seeking', this.pendingSeek != null);
+    if (this.pendingSeek != null) this.renderPreview(t, pct);
     if (v.buffered.length && d) {
       let end = 0;
       for (let i = 0; i < v.buffered.length; i++) {
@@ -471,6 +536,39 @@ class Player {
     this.timeEl.textContent = fmtDuration(t) + ' / ' + fmtDuration(d);
     const ch = this.info && this.info.chapters.filter((c) => t >= c.start && t < c.end)[0];
     this.chapterEl.textContent = ch ? ch.title : '';
+  }
+
+  // renderPreview shows the storyboard frame, time and chapter for a scrub
+  // position, kept inside the bar at either end.
+  renderPreview(t, pct) {
+    const sb = this.info && this.info.storyboard;
+    const box = this.previewThumb;
+    if (sb && sb.sheets.length) {
+      const per = sb.rows * sb.cols;
+      let i = Math.floor(t / sb.interval);
+      const sheet = Math.min(Math.floor(i / per), sb.sheets.length - 1);
+      // The last sheet holds only the frames that remain, in fewer rows.
+      const total = Math.ceil(this.duration() / sb.interval) || per * sb.sheets.length;
+      const frames = Math.max(1, Math.min(per, total - sheet * per));
+      const rows = Math.ceil(frames / sb.cols);
+      i = Math.max(0, Math.min(i - sheet * per, frames - 1));
+      const w = box.clientWidth || 320;
+      const hgt = (w * sb.height) / sb.width;
+      box.style.display = '';
+      box.style.height = hgt + 'px';
+      box.style.backgroundImage = 'url("' + sb.sheets[sheet] + '")';
+      box.style.backgroundSize = sb.cols * w + 'px ' + rows * hgt + 'px';
+      box.style.backgroundPosition = -(i % sb.cols) * w + 'px ' + -Math.floor(i / sb.cols) * hgt + 'px';
+      if (sb.sheets[sheet + 1]) new Image().src = sb.sheets[sheet + 1];
+    } else {
+      box.style.display = 'none';
+    }
+    this.previewTime.textContent = fmtDuration(t);
+    const ch = this.info && this.info.chapters.filter((c) => t >= c.start && t < c.end)[0];
+    this.previewChapter.textContent = ch ? ch.title : '';
+    const bar = this.seekbar.clientWidth || 1;
+    const half = ((this.preview.offsetWidth || 0) / 2 / bar) * 100;
+    this.preview.style.left = Math.max(half, Math.min(100 - half, pct)) + '%';
   }
 
   renderChapters() {
@@ -509,6 +607,7 @@ class Player {
       this.queueTrack.appendChild(c);
     });
     this.queueRow.classList.toggle('hidden', this.queue.length < 2);
+    this.el.classList.toggle('has-queue', this.queue.length > 1);
     this.nextBtn.classList.toggle('disabled', this.index >= this.queue.length - 1);
   }
 
@@ -592,7 +691,8 @@ class Player {
         this.togglePlay();
         this.showOsd(this.seekbar);
       } else {
-        this.showOsd(k === 'down' ? this.playBtn : this.seekbar);
+        // Up or Down brings up the controls on the progress bar, ready to scrub.
+        this.showOsd(this.seekbar);
       }
       return true;
     }
@@ -649,8 +749,11 @@ class Player {
         const hdr = l.videoRange === 'PQ' || l.videoRange === 'HLG';
         options.push({ label, value: i, sub: (hdr ? 'HDR • ' : '') + (l.bitrate / 1e6).toFixed(1) + ' Mbps' });
       });
+    const pick = pickCodecReason(getSettings().codec);
+    const hdrSeen = this.hls.levels.some((l) => l.videoRange === 'PQ' || l.videoRange === 'HLG');
     openMenu({
       title: 'Quality',
+      subtitle: 'Format: ' + CODEC_NAMES[pick.codec] + (pick.why ? ' — ' + pick.why : '') + (pick.codec === 'hdr' && !hdrSeen ? ' — this video has no HDR' : ''),
       options,
       current: this.hls.autoLevelEnabled ? -1 : this.hls.currentLevel,
       onSelect: (v) => {
@@ -853,6 +956,8 @@ class Player {
     this.loadToken++;
     clearInterval(this.ticker);
     clearInterval(this.saver);
+    clearInterval(this.reporter);
+    reportCast({ videoId: '', state: -1, volume: Math.round(this.video.volume * 100), muted: this.video.muted });
     clearTimeout(this.hideTimer);
     clearTimeout(this.seekTimer);
     this.cancelUpNext();

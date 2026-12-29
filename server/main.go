@@ -23,6 +23,8 @@ type config struct {
 	ytdlp      string
 	maxProcs   int
 	autoUpdate bool
+	castName   string
+	cast       bool
 }
 
 func main() {
@@ -36,6 +38,8 @@ func main() {
 		ytdlp:      env("YTDLP_PATH", "yt-dlp"),
 		maxProcs:   envInt("YTDLP_MAX_PROCS", 2),
 		autoUpdate: env("YTDLP_AUTO_UPDATE", "true") == "true",
+		castName:   env("CAST_NAME", "CouchTube"),
+		cast:       env("CAST_ENABLED", "true") == "true",
 	}
 
 	if err := os.MkdirAll(filepath.Join(cfg.dataDir, "cache"), 0o755); err != nil {
@@ -55,6 +59,9 @@ func main() {
 	}
 
 	s := newServer(cfg, st, yt)
+	if cfg.cast {
+		go s.cast.run()
+	}
 	srv := &http.Server{
 		Addr:              cfg.addr,
 		Handler:           s.handler(),

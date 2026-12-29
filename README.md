@@ -5,12 +5,26 @@ you would open Lampa, and drive it with the remote.
 
 - Home rows, search with suggestions, channels, subscriptions and history,
   shared by every TV and browser in the house
-- A player built for the D-pad: accelerating seek, chapters, quality, audio
-  track, speed and captions menus, resume, an up-next queue and autoplay
+- A player built for the D-pad: Down brings up the controls on the progress
+  bar, scrubbing shows a frame preview, and OK jumps there; chapters, quality,
+  audio track, speed and captions menus, resume, an up-next queue and autoplay
 - Up to 4K, and HDR10 on TVs that decode VP9 Profile 2
 - Dubbed audio tracks, with a preferred language in Settings
 - SponsorBlock: segments are skipped or marked on the seek bar, per category
 - Works with the LG Magic Remote pointer and wheel as well as the arrow keys
+
+## Screenshots
+
+![Home: a backdrop of the focused video above rows of recommendations](docs/screenshots/home.jpg)
+
+| | |
+| --- | --- |
+| ![Scrubbing the progress bar with a frame preview and SponsorBlock segments](docs/screenshots/player.jpg) | ![Quality menu up to 2160p60](docs/screenshots/quality.jpg) |
+| **Player** — Down opens the controls on the progress bar; scrub with a frame preview, SponsorBlock segments and chapters | **Quality** — up to 4K, HDR where the TV decodes it |
+| ![Audio track menu listing the original and dubbed languages](docs/screenshots/audio-tracks.jpg) | ![Search results with suggestions](docs/screenshots/search.jpg) |
+| **Audio tracks** — the original first, then every dubbed language | **Search** — suggestions as you type, recent searches |
+| ![Channel page with subscribe button and videos](docs/screenshots/channel.jpg) | ![Settings: account, TV code, playback and SponsorBlock](docs/screenshots/settings.jpg) |
+| **Channel** — subscribe, videos and live streams | **Settings** — account, TV code, playback and SponsorBlock |
 
 ## How it works
 

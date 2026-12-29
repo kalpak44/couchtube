@@ -184,6 +184,17 @@ type Chapter struct {
 	Title string  `json:"title"`
 }
 
+// Storyboard is the sprite sheets of preview frames shown while scrubbing:
+// frame i is tile i%(rows*cols) of sheet i/(rows*cols), one every interval.
+type Storyboard struct {
+	Sheets   []string `json:"sheets"`
+	Width    int      `json:"width"`
+	Height   int      `json:"height"`
+	Rows     int      `json:"rows"`
+	Cols     int      `json:"cols"`
+	Interval float64  `json:"interval"`
+}
+
 type Caption struct {
 	Lang string `json:"lang"`
 	Name string `json:"name"`
@@ -191,20 +202,21 @@ type Caption struct {
 }
 
 type Video struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Channel     string    `json:"channel"`
-	ChannelID   string    `json:"channelId"`
-	Duration    float64   `json:"duration"`
-	Views       int64     `json:"views"`
-	Likes       int64     `json:"likes"`
-	Published   int64     `json:"published"`
-	Live        bool      `json:"live"`
-	HLS         bool      `json:"hls"`
-	Progressive bool      `json:"progressive"`
-	Chapters    []Chapter `json:"chapters"`
-	Captions    []Caption `json:"captions"`
+	ID          string      `json:"id"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	Channel     string      `json:"channel"`
+	ChannelID   string      `json:"channelId"`
+	Duration    float64     `json:"duration"`
+	Views       int64       `json:"views"`
+	Likes       int64       `json:"likes"`
+	Published   int64       `json:"published"`
+	Live        bool        `json:"live"`
+	HLS         bool        `json:"hls"`
+	Progressive bool        `json:"progressive"`
+	Chapters    []Chapter   `json:"chapters"`
+	Captions    []Caption   `json:"captions"`
+	Storyboard  *Storyboard `json:"storyboard,omitempty"`
 
 	masterURL string
 	progURL   string
@@ -237,10 +249,18 @@ type rawVideo struct {
 		Title string  `json:"title"`
 	} `json:"chapters"`
 	Formats []struct {
-		FormatID    string `json:"format_id"`
-		URL         string `json:"url"`
-		ManifestURL string `json:"manifest_url"`
-		Protocol    string `json:"protocol"`
+		FormatID    string  `json:"format_id"`
+		URL         string  `json:"url"`
+		ManifestURL string  `json:"manifest_url"`
+		Protocol    string  `json:"protocol"`
+		Width       int     `json:"width"`
+		Height      int     `json:"height"`
+		Rows        int     `json:"rows"`
+		Columns     int     `json:"columns"`
+		FPS         float64 `json:"fps"`
+		Fragments   []struct {
+			URL string `json:"url"`
+		} `json:"fragments"`
 	} `json:"formats"`
 	Subtitles map[string][]rawSub `json:"subtitles"`
 	AutoCaps  map[string][]rawSub `json:"automatic_captions"`
@@ -286,6 +306,15 @@ func (y *ytdlp) video(id string) (*Video, error) {
 		}
 		if f.FormatID == "18" && f.Protocol == "https" {
 			v.progURL = f.URL
+		}
+		// sb0 is the sharpest; sb1 stands in when a video has no sb0.
+		if (f.FormatID == "sb0" || (f.FormatID == "sb1" && v.Storyboard == nil)) &&
+			f.FPS > 0 && f.Rows > 0 && f.Columns > 0 && len(f.Fragments) > 0 {
+			sb := &Storyboard{Width: f.Width, Height: f.Height, Rows: f.Rows, Cols: f.Columns, Interval: 1 / f.FPS}
+			for _, fr := range f.Fragments {
+				sb.Sheets = append(sb.Sheets, fr.URL)
+			}
+			v.Storyboard = sb
 		}
 	}
 	v.HLS = v.masterURL != ""

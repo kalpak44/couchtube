@@ -28,6 +28,8 @@ type server struct {
 	lists    *cache[*flatPlaylist]
 	sponsors *cache[[]Segment]
 	feeds    *cache[[]Item]
+	cast     *caster
+	account  *account
 }
 
 type channelPage struct {
@@ -52,7 +54,7 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 		ResponseHeaderTimeout: 20 * time.Second,
 		ForceAttemptHTTP2:     true,
 	}
-	return &server{
+	s := &server{
 		cfg:      cfg,
 		store:    st,
 		yt:       yt,
@@ -62,6 +64,9 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 		sponsors: newCache[[]Segment](500),
 		feeds:    newCache[[]Item](500),
 	}
+	s.cast = newCaster(cfg.castName, cfg.dataDir, s.client)
+	s.account = newAccount(cfg.dataDir, s.client)
+	return s
 }
 
 func (s *server) handler() http.Handler {
@@ -91,6 +96,17 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/searches", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.searches()) })
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.settings()) })
 	mux.HandleFunc("PUT /api/settings", s.handleSettings)
+
+	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.account.status()) })
+	mux.HandleFunc("POST /api/account/signin", s.handleSignIn)
+	mux.HandleFunc("DELETE /api/account", func(w http.ResponseWriter, r *http.Request) {
+		s.account.signOut()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("GET /api/cast/code", s.handleCastCode)
+	mux.HandleFunc("GET /api/cast/events", s.handleCastEvents)
+	mux.HandleFunc("POST /api/cast/state", s.handleCastState)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, errors.New("not found"))
@@ -279,6 +295,15 @@ func (s *server) handleCaptions(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.subscriptionFeed())
+}
+
+func (s *server) handleSignIn(w http.ResponseWriter, r *http.Request) {
+	p, err := s.account.startSignIn()
+	if err != nil {
+		httpError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, p)
 }
 
 // --- Streams ---------------------------------------------------------------------------
@@ -487,7 +512,8 @@ func (w *statusWriter) Flush() {
 // logRequests logs API calls only; segment requests would drown everything else.
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/hls/") {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/hls/") ||
+			strings.HasPrefix(r.URL.Path, "/api/cast/") {
 			next.ServeHTTP(w, r)
 			return
 		}

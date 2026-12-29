@@ -43,6 +43,7 @@ export const DEFAULTS = {
 
 let settings = clone(DEFAULTS);
 let subs = [];
+let account = { signedIn: false };
 const history = new Map();
 
 function clone(v) {
@@ -50,15 +51,26 @@ function clone(v) {
 }
 
 export async function loadState() {
-  const [s, sb, hist] = await Promise.all([
+  const [s, sb, hist, acct] = await Promise.all([
     api.settings().catch(() => ({})),
     api.subs().catch(() => []),
     api.history().catch(() => []),
+    api.account().catch(() => ({ signedIn: false })),
   ]);
+  account = acct;
   settings = Object.assign(clone(DEFAULTS), s);
   settings.sb = Object.assign(clone(DEFAULTS.sb), s.sb || {});
   subs = sb;
   hist.forEach((h) => history.set(h.id, h));
+}
+
+export function getAccount() {
+  return account;
+}
+
+export async function refreshAccount() {
+  account = await api.account();
+  return account;
 }
 
 export function getSettings() {

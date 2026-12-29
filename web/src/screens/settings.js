@@ -1,7 +1,10 @@
+import { api } from '../api.js';
 import { h, clear, icon } from '../dom.js';
+import { openAccount } from '../account.js';
 import { focus } from '../nav.js';
-import { SB_CATEGORIES, getSettings, setSetting } from '../state.js';
+import { SB_CATEGORIES, getAccount, getSettings, setSetting } from '../state.js';
 import { openMenu, toast } from '../ui.js';
+import { CODEC_NAMES, pickCodecReason, support } from '../player.js';
 
 const CODECS = [
   { value: 'auto', label: 'Automatic', sub: 'HDR when the TV supports it, otherwise the best SDR' },
@@ -77,8 +80,46 @@ export function settingsScreen() {
       if (key === focusKey) refocus = el;
       list.appendChild(el);
     };
+    list.appendChild(h('h2', { class: 'section-title' }, 'Account and phone'));
+    const acct = getAccount();
+    add(
+      'account',
+      rowEl(
+        'YouTube account',
+        acct.signedIn ? h('span', { class: 'account-value' }, acct.avatar ? h('img', { src: acct.avatar, alt: '' }) : null, acct.name || 'Signed in') : 'Sign in',
+        () => openAccount(() => render('account')),
+        acct.signedIn ? 'Home, subscriptions and history come from your account' : 'Your recommendations, subscriptions, history and playlists',
+      ),
+    );
+    const codeValue = h('span', { class: 'cast-code' }, '…');
+    const codeSub = h('span', null, 'In the YouTube app on your phone: Cast → Link with TV code');
+    const loadCode = () =>
+      api
+        .castCode()
+        .then((c) => {
+          codeValue.textContent = c.online ? c.code : 'Offline';
+          codeSub.textContent = c.remotes.length
+            ? 'Connected: ' + c.remotes.join(', ')
+            : 'In the YouTube app on your phone: Cast → Link with TV code';
+        })
+        .catch(() => (codeValue.textContent = 'Unavailable'));
+    add('cast', rowEl('Link with TV code', codeValue, loadCode, codeSub));
+    loadCode();
+
     list.appendChild(h('h2', { class: 'section-title' }, 'Playback'));
-    add('codec', rowEl('Video format', label(CODECS, s.codec), choose('Video format', 'codec', CODECS), 'HDR needs a TV that supports VP9 Profile 2'));
+    const pick = pickCodecReason(s.codec);
+    add('codec', rowEl('Video format', label(CODECS, s.codec), choose('Video format', 'codec', CODECS), 'Plays as ' + CODEC_NAMES[pick.codec] + (pick.why ? ': ' + pick.why : '')));
+    const sup = support();
+    const yes = (v) => (v === null ? 'unknown' : v ? 'yes' : 'no');
+    add(
+      'support',
+      rowEl(
+        'This screen',
+        sup.pixels,
+        () => {},
+        'H.264 ' + yes(sup.h264) + ' · VP9 ' + yes(sup.vp9) + ' · VP9 HDR ' + yes(sup.vp9hdr) + ' · AV1 ' + yes(sup.av1) + ' · HDR display ' + yes(sup.hdrScreen),
+      ),
+    );
     const heights = HEIGHTS.map((v) => ({ value: v, label: v ? v + 'p' : 'Automatic' }));
     add('maxHeight', rowEl('Maximum quality', label(heights, s.maxHeight), choose('Maximum quality', 'maxHeight', heights)));
     const langs = LANGS.map(([value, l]) => ({ value, label: l }));

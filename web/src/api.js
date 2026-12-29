@@ -30,4 +30,8 @@ export const api = {
   searches: () => req('GET', '/api/searches'),
   settings: () => req('GET', '/api/settings'),
   saveSettings: (patch) => req('PUT', '/api/settings', patch),
+  account: () => req('GET', '/api/account'),
+  signIn: () => req('POST', '/api/account/signin'),
+  signOut: () => req('DELETE', '/api/account'),
+  castCode: () => req('GET', '/api/cast/code'),
 };

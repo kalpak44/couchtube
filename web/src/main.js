@@ -1,7 +1,10 @@
 import { h, icon } from './dom.js';
-import { activate, currentFocus, focus, focusFirst, move, onFocusChange, pushLayer, topLayer } from './nav.js';
+import { activate, currentFocus, focus, focusFirst, move, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
+import { openAccount } from './account.js';
+import { startCast } from './cast.js';
 import { play, setPlayerHooks } from './player.js';
-import { loadState } from './state.js';
+import { getAccount, loadState } from './state.js';
+import { button } from './ui.js';
 import { channelScreen } from './screens/channel.js';
 import { homeScreen } from './screens/home.js';
 import { historyScreen, subscriptionsScreen } from './screens/library.js';
@@ -48,9 +51,18 @@ const stack = [];
 let activeTab = null;
 const host = h('main', { class: 'screens' });
 const navItems = {};
+const accountAvatar = h('span', { class: 'nav-avatar' });
+const accountLabel = h('span', { class: 'nav-label' }, 'Sign in');
+// The profile sits at the very bottom of the menu.
+const accountItem = h(
+  'div',
+  { class: 'nav-item account-item focusable', onActivate: () => openAccount() },
+  accountAvatar,
+  accountLabel,
+);
 const sidebar = h(
   'nav',
-  { class: 'sidebar', dataset: { group: 'sidebar' } },
+  { class: 'sidebar', dataset: { group: 'sidebar', column: '1' } },
   h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('play')), h('span', { class: 'logo-text' }, 'CouchTube')),
   TABS.map(([key, label, iconName]) => {
     const item = h(
@@ -62,8 +74,25 @@ const sidebar = h(
     navItems[key] = item;
     return item;
   }),
+  accountItem,
 );
 const shell = h('div', { class: 'app' }, sidebar, host);
+
+function renderAccount() {
+  const a = getAccount();
+  while (accountAvatar.firstChild) accountAvatar.removeChild(accountAvatar.firstChild);
+  if (a.signedIn && a.avatar) accountAvatar.appendChild(h('img', { src: a.avatar, alt: '' }));
+  else if (a.signedIn) accountAvatar.textContent = (a.name || '?').charAt(0).toUpperCase();
+  else accountAvatar.appendChild(icon('person'));
+  accountAvatar.classList.toggle('signed-in', !!a.signedIn);
+  accountLabel.textContent = a.signedIn ? a.name || 'Signed in' : 'Sign in';
+}
+
+// Signing in or out changes what Home shows, so it is rebuilt.
+window.addEventListener('ct:account', () => {
+  renderAccount();
+  if (activeTab === 'home') showTab('home');
+});
 
 function enter(screen) {
   host.appendChild(screen.el);
@@ -130,13 +159,54 @@ function back() {
   const layer = topLayer();
   if (layer.onBack && layer.onBack()) return;
   if (sidebar.contains(currentFocus())) {
-    enter0();
+    confirmExit();
     return;
   }
   if (popScreen()) return;
   if (activeTab !== 'home') showTab('home');
   else focus(navItems.home);
 }
+
+function confirmExit() {
+  const stay = button('Stay', null, () => close());
+  const leave = button('Exit', null, () => exitApp(), 'primary');
+  const el = h(
+    'div',
+    { class: 'menu-backdrop' },
+    h(
+      'div',
+      { class: 'dialog-panel' },
+      h('h2', null, 'Exit CouchTube?'),
+      h('div', { class: 'dialog-buttons', dataset: { group: 'dialog' } }, leave, stay),
+    ),
+  );
+  document.body.appendChild(el);
+  const layer = { el, onBack: () => (close(), true) };
+  pushLayer(layer);
+  focus(leave);
+
+  function close() {
+    popLayer(layer);
+    el.remove();
+  }
+}
+
+// TV platforms each have their own way to quit a web app; a plain browser tab
+// can only be left by going back past this page.
+function exitApp() {
+  try {
+    if (window.webOS && window.webOS.platformBack) return window.webOS.platformBack();
+    if (window.tizen) return window.tizen.application.getCurrentApplication().exit();
+  } catch (e) {
+    // Fall through to leaving the page.
+  }
+  exiting = true;
+  window.close();
+  // Past the entry pushed at start to catch Back, to whatever opened the app.
+  history.go(-2);
+}
+
+let exiting = false;
 
 function typing() {
   const a = document.activeElement;
@@ -191,6 +261,7 @@ document.addEventListener(
 );
 
 window.addEventListener('popstate', () => {
+  if (exiting) return;
   history.pushState({ couchtube: 1 }, '');
   back();
 });
@@ -203,7 +274,9 @@ async function start() {
   history.pushState({ couchtube: 1 }, '');
   setPlayerHooks({ openChannel: ctx.openChannel });
   await loadState();
+  renderAccount();
   showTab('home');
+  startCast();
   openDeepLink();
 }
 

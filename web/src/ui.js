@@ -162,7 +162,13 @@ export function spinner() {
 // openMenu shows a side panel of choices as its own navigation layer.
 export function openMenu(opts) {
   const list = h('div', { class: 'menu-list scroller' });
-  const panel = h('div', { class: 'menu' }, h('div', { class: 'menu-title' }, opts.title), list);
+  const panel = h(
+    'div',
+    { class: 'menu' + (opts.subtitle ? ' has-subtitle' : '') },
+    h('div', { class: 'menu-title' }, opts.title),
+    opts.subtitle ? h('div', { class: 'menu-subtitle' }, opts.subtitle) : null,
+    list,
+  );
   const el = h('div', { class: 'menu-backdrop' }, panel);
   let selected = null;
   opts.options.forEach((o) => {

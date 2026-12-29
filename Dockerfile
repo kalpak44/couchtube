@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /couchtube .
 
 # yt-dlp is verified against its release checksums; the server updates it at
 # runtime, because YouTube changes break older releases within weeks.
-FROM alpine:3.24 AS ytdlp
+FROM alpine:3.25 AS ytdlp
 ARG YTDLP_VERSION=2026.12.12
 RUN apk add --no-cache curl \
  && base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}" \

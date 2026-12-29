@@ -19,8 +19,12 @@ export const api = {
   channel: (id, tab = 'videos', page = 0) =>
     req('GET', '/api/channel/' + enc(id) + '?tab=' + tab + '&page=' + page),
   video: (id, refresh) => req('GET', '/api/video/' + id + (refresh ? '?refresh=1' : '')),
+  variants: (id) => req('GET', '/api/hls/' + id + '/variants'),
   sponsor: (id) => req('GET', '/api/sponsorblock/' + id),
   feed: () => req('GET', '/api/feed'),
+  accountFeed: (feed, c) => req('GET', '/api/account/feed/' + feed + (c ? '?c=' + enc(c) : '')),
+  accountChannels: (c) => req('GET', '/api/account/channels' + (c ? '?c=' + enc(c) : '')),
+  watch: (report) => req('POST', '/api/account/watch', report),
   subs: () => req('GET', '/api/subscriptions'),
   subscribe: (sub) => req('POST', '/api/subscriptions', sub),
   unsubscribe: (id) => req('DELETE', '/api/subscriptions/' + enc(id)),

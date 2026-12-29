@@ -120,6 +120,18 @@ export function settingsScreen() {
         'H.264 ' + yes(sup.h264) + ' · VP9 ' + yes(sup.vp9) + ' · VP9 HDR ' + yes(sup.vp9hdr) + ' · AV1 ' + yes(sup.av1) + ' · HDR display ' + yes(sup.hdrScreen),
       ),
     );
+    add(
+      'forceAll',
+      rowEl(
+        'Show all qualities',
+        s.forceAll ? 'On' : 'Off',
+        () => {
+          setSetting('forceAll', !getSettings().forceAll);
+          render('forceAll');
+        },
+        'Lists every quality YouTube has, even ones this TV does not report; one it cannot play falls back',
+      ),
+    );
     const heights = HEIGHTS.map((v) => ({ value: v, label: v ? v + 'p' : 'Automatic' }));
     add('maxHeight', rowEl('Maximum quality', label(heights, s.maxHeight), choose('Maximum quality', 'maxHeight', heights)));
     const langs = LANGS.map(([value, l]) => ({ value, label: l }));

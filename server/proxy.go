@@ -73,7 +73,65 @@ func rewriteMaster(body, profile string, maxHeight int) string {
 // captions are served by /api/captions instead.
 var subtitlesAttr = regexp.MustCompile(`,SUBTITLES="[^"]*"`)
 
-var defaultAttr = regexp.MustCompile(`DEFAULT=(YES|NO)`)
+var (
+	defaultAttr   = regexp.MustCompile(`DEFAULT=(YES|NO)`)
+	frameRateAttr = regexp.MustCompile(`FRAME-RATE=([\d.]+)`)
+	bandwidthAttr = regexp.MustCompile(`BANDWIDTH=(\d+)`)
+)
+
+// Variant is one quality in the master playlist, named by the codec profile
+// the player asks for to get it.
+type Variant struct {
+	Profile   string  `json:"profile"`
+	Height    int     `json:"height"`
+	FPS       float64 `json:"fps"`
+	Bandwidth int     `json:"bandwidth"`
+}
+
+func profileOf(codecs string) string {
+	switch {
+	case strings.HasPrefix(codecs, "vp09.02"):
+		return "hdr"
+	case strings.HasPrefix(codecs, "vp09"):
+		return "vp9"
+	case strings.HasPrefix(codecs, "av01"):
+		return "av1"
+	default:
+		return "avc"
+	}
+}
+
+// listVariants is every quality YouTube offers, across codec families, one
+// entry per profile, height and frame rate.
+func listVariants(body string) []Variant {
+	seen := map[string]bool{}
+	out := []Variant{}
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		c := codecsAttr.FindStringSubmatch(line)
+		r := resAttr.FindStringSubmatch(line)
+		if c == nil || r == nil {
+			continue
+		}
+		v := Variant{Profile: profileOf(c[1])}
+		v.Height, _ = strconv.Atoi(r[1])
+		if m := frameRateAttr.FindStringSubmatch(line); m != nil {
+			v.FPS, _ = strconv.ParseFloat(m[1], 64)
+		}
+		if m := bandwidthAttr.FindStringSubmatch(line); m != nil {
+			v.Bandwidth, _ = strconv.Atoi(m[1])
+		}
+		key := fmt.Sprintf("%s/%d/%.0f", v.Profile, v.Height, v.FPS)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, v)
+	}
+	return out
+}
 
 // YouTube flags no audio rendition as default on dubbed videos, so players pick
 // the first language listed; the original track is marked default instead.

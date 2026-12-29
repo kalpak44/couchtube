@@ -57,10 +57,12 @@ type account struct {
 	tok     tokenState
 	pending *devicePending
 	attempt int
+	watch   watchReporter
 }
 
 func newAccount(dataDir string, client *http.Client) *account {
 	a := &account{path: dataDir + "/account.json", client: client}
+	a.watch.sessions = map[string]*watchSession{}
 	if b, err := os.ReadFile(a.path); err == nil {
 		_ = json.Unmarshal(b, &a.tok)
 	}
@@ -277,7 +279,7 @@ func (a *account) loadProfile() {
 		log.Printf("account: profile: %v", err)
 		return
 	}
-	name, handle, avatar := profileOf(out)
+	name, handle, avatar := accountProfile(out)
 	a.mu.Lock()
 	a.tok.Name, a.tok.Handle, a.tok.Avatar = name, handle, avatar
 	a.saveLocked()

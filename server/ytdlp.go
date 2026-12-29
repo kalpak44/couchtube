@@ -102,6 +102,8 @@ type Item struct {
 	Views     int64   `json:"views,omitempty"`
 	Published int64   `json:"published,omitempty"`
 	Live      bool    `json:"live,omitempty"`
+	// Watched is the fraction YouTube's red bar shows, for a signed-in account.
+	Watched float64 `json:"watched,omitempty"`
 }
 
 type flatEntry struct {

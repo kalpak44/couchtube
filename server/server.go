@@ -82,6 +82,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/feed", s.handleFeed)
 
 	mux.HandleFunc("GET /api/hls/{id}/master.m3u8", s.handleMaster)
+	mux.HandleFunc("GET /api/hls/{id}/variants", s.handleVariants)
 	mux.HandleFunc("GET /api/hls/p", s.handlePlaylist)
 	mux.HandleFunc("GET /api/hls/s", s.handleSegment)
 	mux.HandleFunc("GET /api/stream/{id}", s.handleProgressive)
@@ -99,6 +100,9 @@ func (s *server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.account.status()) })
 	mux.HandleFunc("POST /api/account/signin", s.handleSignIn)
+	mux.HandleFunc("GET /api/account/feed/{feed}", s.handleAccountFeed)
+	mux.HandleFunc("GET /api/account/channels", s.handleAccountChannels)
+	mux.HandleFunc("POST /api/account/watch", s.handleAccountWatch)
 	mux.HandleFunc("DELETE /api/account", func(w http.ResponseWriter, r *http.Request) {
 		s.account.signOut()
 		w.WriteHeader(http.StatusNoContent)
@@ -297,6 +301,66 @@ func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.subscriptionFeed())
 }
 
+var accountFeeds = map[string]string{"history": "FEhistory", "subscriptions": "FEsubscriptions"}
+
+// handleAccountFeed pages through the account's history or subscription
+// videos; ?c= carries the continuation for the next page.
+func (s *server) handleAccountFeed(w http.ResponseWriter, r *http.Request) {
+	browseID, ok := accountFeeds[r.PathValue("feed")]
+	if !ok {
+		httpError(w, http.StatusNotFound, errors.New("no such feed"))
+		return
+	}
+	items, next, err := s.account.accountFeed(browseID, r.URL.Query().Get("c"))
+	if accountFail(w, err) {
+		return
+	}
+	writeJSON(w, map[string]any{"items": items, "next": next})
+}
+
+func (s *server) handleAccountChannels(w http.ResponseWriter, r *http.Request) {
+	chans, next, err := s.account.accountChannels(r.URL.Query().Get("c"))
+	if accountFail(w, err) {
+		return
+	}
+	writeJSON(w, map[string]any{"channels": chans, "next": next})
+}
+
+func accountFail(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errSignedOut) {
+		httpError(w, http.StatusUnauthorized, err)
+	} else {
+		log.Printf("account: %v", err)
+		httpError(w, http.StatusBadGateway, err)
+	}
+	return true
+}
+
+// handleAccountWatch reports playback to YouTube in the background; the TV
+// must never wait on it, and a signed-out server has nothing to report.
+func (s *server) handleAccountWatch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID       string  `json:"id"`
+		Position float64 `json:"position"`
+		Duration float64 `json:"duration"`
+	}
+	if err := readJSON(r, &body); err != nil || !videoIDRe.MatchString(body.ID) {
+		httpError(w, http.StatusBadRequest, errors.New("bad watch report"))
+		return
+	}
+	if s.account.signedIn() {
+		go func() {
+			if err := s.account.reportWatch(body.ID, body.Position, body.Duration); err != nil {
+				log.Printf("account: watch %s: %v", body.ID, err)
+			}
+		}()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	p, err := s.account.startSignIn()
 	if err != nil {
@@ -336,6 +400,29 @@ func (s *server) handleMaster(w http.ResponseWriter, r *http.Request) {
 	}
 	maxHeight, _ := strconv.Atoi(r.URL.Query().Get("max"))
 	writePlaylist(w, rewriteMaster(body, r.URL.Query().Get("codec"), maxHeight))
+}
+
+func (s *server) handleVariants(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	if !v.HLS {
+		writeJSON(w, []Variant{})
+		return
+	}
+	body, err := s.fetchText(v.masterURL)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, listVariants(body))
 }
 
 func (s *server) handlePlaylist(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { currentFocus, focus } from '../nav.js';
-import { getSettings, historyList } from '../state.js';
+import { getAccount, getSettings, historyList } from '../state.js';
 import { row } from '../ui.js';
 import { backdrop, debounce, fmtDuration, metaLine, thumb } from '../util.js';
 
@@ -12,9 +12,16 @@ function continueItems() {
     .map((e) => ({ id: e.id, title: e.title, channel: e.channel, channelId: e.channelId, duration: e.duration }));
 }
 
+// Signed in, Continue watching and the subscription row come from the account.
 function loadRow(def) {
-  if (def.type === 'continue') return Promise.resolve(continueItems());
-  if (def.type === 'subs') return api.feed().then((items) => items.slice(0, 30));
+  const signedIn = getAccount().signedIn;
+  if (def.type === 'continue') {
+    if (!signedIn) return Promise.resolve(continueItems());
+    return api.accountFeed('history').then((res) => res.items.filter((i) => i.watched > 0.02 && i.watched < 0.95).slice(0, 20));
+  }
+  if (def.type === 'subs') {
+    return (signedIn ? api.accountFeed('subscriptions').then((res) => res.items) : api.feed()).then((items) => items.slice(0, 30));
+  }
   return api.search(def.q).then((res) => res.items);
 }
 
@@ -79,7 +86,7 @@ export function homeScreen(ctx) {
   });
 
   const onHistory = () => {
-    if (!continueRow) return;
+    if (!continueRow || getAccount().signedIn) return;
     const focused = currentFocus();
     if (focused && continueRow.el.contains(focused)) return;
     populate(continueRow, continueItems());

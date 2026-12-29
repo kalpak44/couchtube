@@ -14,6 +14,7 @@ export const SB_CATEGORIES = [
 
 export const DEFAULTS = {
   codec: 'auto',
+  forceAll: true,
   maxHeight: 0,
   audioLang: '',
   speed: 1,

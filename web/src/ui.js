@@ -6,7 +6,7 @@ import { fmtDuration, metaLine, thumb } from './util.js';
 export function card(item, opts) {
   opts = opts || {};
   const hist = historyEntry(item.id);
-  const progress = hist && hist.duration ? Math.min(1, hist.position / hist.duration) : 0;
+  const progress = item.watched || (hist && hist.duration ? Math.min(1, hist.position / hist.duration) : 0);
   const img = h('img', { class: 'card-img', src: thumb(item.id), alt: '' });
   img.onerror = () => img.classList.add('broken');
   const meta = opts.hideChannel ? metaLine(item) : [item.channel, metaLine(item)].filter(Boolean).join(' • ');

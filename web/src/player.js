@@ -27,10 +27,23 @@ export function play(queue, index, opts) {
   active = new Player(queue, index, opts || {});
 }
 
+const nativeIsTypeSupported =
+  window.MediaSource && window.MediaSource.isTypeSupported ? window.MediaSource.isTypeSupported.bind(window.MediaSource) : null;
+
 function canPlay(codecs) {
-  const ms = window.MediaSource;
-  return !!(ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="' + codecs + '"'));
+  return !!(nativeIsTypeSupported && nativeIsTypeSupported('video/mp4; codecs="' + codecs + '"'));
 }
+
+// TV browsers often under-report their decoders, and hls.js drops every level
+// the browser rejects. With "Show all qualities" on, video codecs are taken as
+// playable; one that really is not fails, and the player falls back.
+if (nativeIsTypeSupported) {
+  window.MediaSource.isTypeSupported = (type) =>
+    (getSettings().forceAll && /^video\/mp4/.test(type)) || nativeIsTypeSupported(type);
+}
+
+const PROFILE_RANK = { hdr: 3, vp9: 2, av1: 1, avc: 0 };
+const PROFILE_NAMES = { hdr: 'VP9 HDR', vp9: 'VP9', av1: 'AV1', avc: 'H.264' };
 
 // An unknown media query reads "not all"; older TV browsers then get the
 // benefit of the doubt and rely on decoder support alone.
@@ -109,6 +122,7 @@ class Player {
     v.addEventListener('playing', () => {
       this.setBusy(false);
       this.syncPlayIcon();
+      this.lastGood = this.codec;
       if (!this.recorded) {
         this.recorded = true;
         this.saveProgress(true);
@@ -286,13 +300,16 @@ class Player {
     this.attach(start || 0);
   }
 
-  attach(start) {
+  // attach starts the stream; profile and height pick a quality chosen in the
+  // menu from another codec family.
+  attach(start, profile, height, fps) {
     const s = getSettings();
     const info = this.info;
     const v = this.video;
     v.playbackRate = s.speed || 1;
     this.speedBtn.__label.textContent = v.playbackRate + 'x';
-    this.codec = pickCodec(s.codec);
+    this.codec = profile || pickCodec(s.codec);
+    this.wantLevel = height ? { height, fps } : null;
     const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0);
 
     if (info.hls && Hls.isSupported()) {
@@ -309,7 +326,13 @@ class Player {
       hls.on(Hls.Events.LEVEL_SWITCHED, () => this.syncQuality());
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.applyAudioPreference());
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.syncAudio());
-      hls.on(Hls.Events.MANIFEST_PARSED, () => this.tryPlay());
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (this.wantLevel) {
+          const i = this.levelIndex(this.wantLevel.height, this.wantLevel.fps);
+          if (i >= 0) hls.currentLevel = i;
+        }
+        this.tryPlay();
+      });
       hls.loadSource(url);
       hls.attachMedia(v);
     } else if (info.hls && v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -368,6 +391,12 @@ class Player {
       } else {
         this.fail('Network error while loading the video');
       }
+    } else if (this.lastGood && this.codec !== this.lastGood) {
+      // A quality picked from the full list that this TV cannot decode.
+      toast('This TV cannot play ' + PROFILE_NAMES[this.codec] + '; back to ' + PROFILE_NAMES[this.lastGood]);
+      const t = this.video.currentTime;
+      this.detach();
+      this.attach(t, this.lastGood);
     } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) {
       this.recovered = true;
       this.hls.recoverMediaError();
@@ -455,6 +484,8 @@ class Player {
       duration: it.duration || this.duration(),
       position: pos,
     });
+    // Signed in, the server also adds it to the YouTube account's history.
+    api.watch({ id: it.id, position: pos, duration: it.duration || this.duration() }).catch(() => {});
   }
 
   // A linked phone mirrors this: its seek bar, play button and volume.
@@ -732,11 +763,38 @@ class Player {
 
   // --- Menus -----------------------------------------------------------------------
 
-  qualityMenu() {
+  levelIndex(height, fps) {
+    const levels = (this.hls && this.hls.levels) || [];
+    let best = -1;
+    levels.forEach((l, i) => {
+      if (l.height !== height) return;
+      const lf = l.frameRate || 0;
+      if (best < 0 || Math.abs(lf - fps) < Math.abs((levels[best].frameRate || 0) - fps)) best = i;
+    });
+    return best;
+  }
+
+  // switchQuality plays a quality from the full list, reloading the stream
+  // when it belongs to another codec family.
+  switchQuality(profile, height, fps) {
+    if (profile === this.codec) {
+      const i = this.levelIndex(height, fps);
+      if (i >= 0) this.hls.currentLevel = i;
+      this.syncQuality();
+      return;
+    }
+    const t = this.video.currentTime;
+    this.detach();
+    this.setBusy(true);
+    this.attach(t, profile, height, fps);
+  }
+
+  async qualityMenu() {
     if (!this.hls || !this.hls.levels.length) {
       toast('Quality is fixed for this stream');
       return;
     }
+    if (getSettings().forceAll) return this.allQualitiesMenu();
     const seen = {};
     const options = [{ label: 'Auto', value: -1 }];
     this.hls.levels
@@ -759,6 +817,43 @@ class Player {
       onSelect: (v) => {
         this.hls.currentLevel = v;
         this.syncQuality();
+      },
+    });
+  }
+
+  async allQualitiesMenu() {
+    const id = this.info.id;
+    if (!this.variants || this.variantsFor !== id) {
+      this.variants = await api.variants(id).catch(() => []);
+      this.variantsFor = id;
+    }
+    const cur = !this.hls.autoLevelEnabled && this.hls.levels[this.hls.currentLevel];
+    const options = [{ label: 'Auto', value: 'auto', sub: PROFILE_NAMES[this.codec] + ', chosen by bandwidth' }];
+    let current = 'auto';
+    this.variants
+      .slice()
+      .sort((a, b) => b.height - a.height || PROFILE_RANK[b.profile] - PROFILE_RANK[a.profile] || b.fps - a.fps)
+      .forEach((v) => {
+        const value = v.profile + '|' + v.height + '|' + v.fps;
+        const label = v.height + 'p' + (v.fps > 30 ? Math.round(v.fps) : '') + (v.profile === 'hdr' ? ' HDR' : '');
+        const reported = { hdr: 'vp09.02.51.10.01.09.16.09.00', vp9: 'vp09.00.51.08', av1: 'av01.0.12M.10', avc: 'avc1.640033' }[v.profile];
+        const sub = PROFILE_NAMES[v.profile] + ' • ' + (v.bandwidth / 1e6).toFixed(1) + ' Mbps' + (canPlay(reported) ? '' : ' • not reported by this TV');
+        options.push({ label, value, sub });
+        if (cur && v.profile === this.codec && cur.height === v.height && Math.abs((cur.frameRate || v.fps) - v.fps) < 1) current = value;
+      });
+    openMenu({
+      title: 'Quality',
+      subtitle: 'Every quality YouTube has for this video. Playing: ' + PROFILE_NAMES[this.codec],
+      options,
+      current,
+      onSelect: (value) => {
+        if (value === 'auto') {
+          this.hls.currentLevel = -1;
+          this.syncQuality();
+          return;
+        }
+        const [profile, height, fps] = value.split('|');
+        this.switchQuality(profile, parseInt(height, 10), parseFloat(fps));
       },
     });
   }

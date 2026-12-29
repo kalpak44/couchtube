@@ -69,7 +69,7 @@ func lastThumb(v any) string {
 	return ""
 }
 
-func profileOf(resp map[string]any) (name, handle, avatar string) {
+func accountProfile(resp map[string]any) (name, handle, avatar string) {
 	item, _ := find(resp, "accountItem").(map[string]any)
 	if item == nil {
 		item, _ = find(resp, "accountItemRenderer").(map[string]any)

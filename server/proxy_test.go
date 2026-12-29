@@ -87,3 +87,16 @@ func TestDecodeURLRefusesOtherHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestListVariantsCoversEveryFamily(t *testing.T) {
+	got := map[string]int{}
+	for _, v := range listVariants(master) {
+		got[v.Profile] = v.Height
+	}
+	want := map[string]int{"avc": 1080, "vp9": 2160, "hdr": 2160}
+	for p, h := range want {
+		if got[p] != h {
+			t.Errorf("%s: got %d, want %d (all: %v)", p, got[p], h, got)
+		}
+	}
+}

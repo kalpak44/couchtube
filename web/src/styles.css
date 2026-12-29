@@ -1448,3 +1448,37 @@ body {
 .signin-type {
   text-align: center;
 }
+
+/* --- Subscriptions tabs and channel grid ------------------------------------------------ */
+
+.tabs .chip {
+  margin: 0 0 0 1rem;
+}
+
+.tab-body {
+  margin-top: 0.5rem;
+}
+
+.channel-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 1.25rem 3rem 0;
+}
+
+.channel-grid .channel-chip {
+  width: 11rem;
+  margin: 0 1.25rem 2.5rem 0;
+}
+
+.channel-grid .avatar {
+  width: 8rem;
+  height: 8rem;
+  font-size: 3rem;
+}
+
+.head-note {
+  margin-left: 1.25rem;
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--muted);
+}

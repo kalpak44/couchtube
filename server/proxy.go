@@ -1,0 +1,214 @@
+package main
+
+import (
+	"bufio"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Stream URLs are locked to the server's IP and googlevideo sends no CORS
+// headers, so the browser can only reach them through this proxy. The host
+// allowlist keeps it from becoming an open proxy.
+
+func encodeURL(u string) string { return base64.RawURLEncoding.EncodeToString([]byte(u)) }
+
+func decodeURL(s string, allow func(host string) bool) (string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(string(b))
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "https" || !allow(u.Hostname()) {
+		return "", errors.New("host not allowed")
+	}
+	return u.String(), nil
+}
+
+func manifestHost(h string) bool { return h == "manifest.googlevideo.com" }
+func mediaHost(h string) bool    { return strings.HasSuffix(h, ".googlevideo.com") }
+
+var (
+	uriAttr    = regexp.MustCompile(`URI="([^"]+)"`)
+	codecsAttr = regexp.MustCompile(`CODECS="([^"]+)"`)
+	resAttr    = regexp.MustCompile(`RESOLUTION=\d+x(\d+)`)
+)
+
+// Codec profiles in fallback order. VP9 profile 2 is the 10-bit HDR encode and
+// profile 0 the SDR one; H.264 stops at 1080p.
+var codecFallbacks = map[string][]string{
+	"hdr": {"vp09.02", "vp09.00", "avc1"},
+	"vp9": {"vp09.00", "avc1"},
+	"av1": {"av01", "vp09.00", "avc1"},
+	"avc": {"avc1"},
+}
+
+// rewriteMaster keeps the variants of one codec family up to maxHeight, so hls.js
+// never switches codec mid-stream, and points every playlist URI at the proxy.
+func rewriteMaster(body, profile string, maxHeight int) string {
+	attempts, ok := codecFallbacks[profile]
+	if !ok {
+		attempts = codecFallbacks["avc"]
+	}
+	for _, attempt := range append(attempts, "") {
+		out, n := filterMaster(body, attempt, maxHeight)
+		if n > 0 {
+			return out
+		}
+	}
+	out, _ := filterMaster(body, "", 0)
+	return out
+}
+
+// The manifest's own subtitle renditions point at hosts the proxy refuses;
+// captions are served by /api/captions instead.
+var subtitlesAttr = regexp.MustCompile(`,SUBTITLES="[^"]*"`)
+
+var defaultAttr = regexp.MustCompile(`DEFAULT=(YES|NO)`)
+
+// YouTube flags no audio rendition as default on dubbed videos, so players pick
+// the first language listed; the original track is marked default instead.
+func audioDefault(line string, hasOriginal bool) string {
+	if !hasOriginal || !strings.Contains(line, "TYPE=AUDIO") {
+		return line
+	}
+	want := "DEFAULT=NO"
+	if strings.Contains(strings.ToLower(line), "original\"") {
+		want = "DEFAULT=YES"
+	}
+	return defaultAttr.ReplaceAllString(line, want)
+}
+
+func filterMaster(body, codec string, maxHeight int) (string, int) {
+	var b strings.Builder
+	kept := 0
+	hasOriginal := strings.Contains(strings.ToLower(body), "original\",")
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r")
+		switch {
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"):
+			next := ""
+			if i+1 < len(lines) {
+				next = strings.TrimSpace(lines[i+1])
+				i++
+			}
+			if !variantMatches(line, codec, maxHeight) || next == "" {
+				continue
+			}
+			kept++
+			b.WriteString(subtitlesAttr.ReplaceAllString(line, "") + "\n")
+			b.WriteString("/api/hls/p?u=" + encodeURL(next) + "\n")
+		case strings.HasPrefix(line, "#EXT-X-MEDIA:") && strings.Contains(line, "TYPE=SUBTITLES"):
+		case strings.HasPrefix(line, "#EXT-X-MEDIA:"):
+			line = audioDefault(line, hasOriginal)
+			b.WriteString(uriAttr.ReplaceAllStringFunc(line, func(m string) string {
+				return `URI="/api/hls/p?u=` + encodeURL(uriAttr.FindStringSubmatch(m)[1]) + `"`
+			}) + "\n")
+		default:
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String(), kept
+}
+
+func variantMatches(line, codec string, maxHeight int) bool {
+	if codec != "" {
+		m := codecsAttr.FindStringSubmatch(line)
+		if m == nil || !strings.HasPrefix(m[1], codec) {
+			return false
+		}
+	}
+	if maxHeight > 0 {
+		if m := resAttr.FindStringSubmatch(line); m != nil {
+			if h, _ := strconv.Atoi(m[1]); h > maxHeight {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func rewriteMedia(body string, base *url.URL) string {
+	var b strings.Builder
+	sc := bufio.NewScanner(strings.NewReader(body))
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "#EXT-X-MAP:"):
+			b.WriteString(uriAttr.ReplaceAllStringFunc(line, func(m string) string {
+				return `URI="/api/hls/s?u=` + encodeURL(resolve(base, uriAttr.FindStringSubmatch(m)[1])) + `"`
+			}) + "\n")
+		case strings.HasPrefix(line, "#"):
+			b.WriteString(line + "\n")
+		default:
+			b.WriteString("/api/hls/s?u=" + encodeURL(resolve(base, line)) + "\n")
+		}
+	}
+	return b.String()
+}
+
+func resolve(base *url.URL, ref string) string {
+	u, err := base.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return u.String()
+}
+
+func (s *server) fetchText(upstream string) (string, error) {
+	resp, err := s.client.Get(upstream)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", &upstreamError{status: resp.StatusCode}
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	return string(b), err
+}
+
+type upstreamError struct{ status int }
+
+func (e *upstreamError) Error() string { return fmt.Sprintf("upstream answered %d", e.status) }
+
+var passHeaders = []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"}
+
+// stream copies a media response through, Range included, without buffering it.
+func (s *server) stream(w http.ResponseWriter, r *http.Request, upstream string) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstream, nil)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	if rg := r.Header.Get("Range"); rg != "" {
+		req.Header.Set("Range", rg)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, err)
+		return
+	}
+	defer resp.Body.Close()
+	for _, h := range passHeaders {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(resp.StatusCode)
+	buf := make([]byte, 64*1024)
+	_, _ = io.CopyBuffer(w, resp.Body, buf)
+}

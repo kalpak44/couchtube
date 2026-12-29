@@ -1,2 +1,50 @@
-# couchtube
-A self-hosted YouTube front end for TVs: D-pad UI, 4K HDR, audio tracks and SponsorBlock
+# CouchTube
+
+A self-hosted YouTube front end for TVs. Open it in the TV's browser, the way
+you would open Lampa, and drive it with the remote.
+
+- Home rows, search with suggestions, channels, subscriptions and history,
+  shared by every TV and browser in the house
+- A player built for the D-pad: accelerating seek, chapters, quality, audio
+  track, speed and captions menus, resume, an up-next queue and autoplay
+- Up to 4K, and HDR10 on TVs that decode VP9 Profile 2
+- Dubbed audio tracks, with a preferred language in Settings
+- SponsorBlock: segments are skipped or marked on the seek bar, per category
+- Works with the LG Magic Remote pointer and wheel as well as the arrow keys
+
+## How it works
+
+A Go server runs yt-dlp as a short-lived subprocess to resolve videos, so the
+server itself idles at about 20 MB. YouTube's stream URLs are locked to the
+server's IP and send no CORS headers, so the server proxies the HLS playlists
+and segments; the browser plays them with hls.js. The web app is plain
+JavaScript bundled for Chrome 68, the engine of webOS 5.
+
+yt-dlp updates itself at start and daily, because YouTube changes break older
+releases within weeks.
+
+## Run
+
+```sh
+docker run -d --name couchtube -p 8092:8080 -v couchtube:/data ghcr.io/kalpak44/couchtube:latest
+```
+
+Then open `http://<host>:8092` on the TV.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LISTEN_ADDR` | `:8080` | Listen address |
+| `DATA_DIR` | `/data` | Subscriptions, history, settings and yt-dlp's cache |
+| `YTDLP_MAX_PROCS` | `2` | yt-dlp processes allowed at once; each takes ~60 MB while it runs |
+| `YTDLP_AUTO_UPDATE` | `true` | Update yt-dlp at start and daily |
+
+`#/watch/<video id>` and `#/channel/<id or @handle>` open a video or channel directly.
+
+## Develop
+
+```sh
+cd web && npm ci && npm run watch
+cd server && DATA_DIR=../data WEB_DIR=../web/dist LISTEN_ADDR=:8080 go run .
+```
+
+The server needs `yt-dlp` and `deno` on the `PATH`.

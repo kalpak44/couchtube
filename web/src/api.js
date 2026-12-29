@@ -1,0 +1,33 @@
+const enc = encodeURIComponent;
+
+async function req(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || 'Request failed (' + res.status + ')');
+  return data;
+}
+
+export const api = {
+  search: (q, page = 0, record = false) =>
+    req('GET', '/api/search?q=' + enc(q) + '&page=' + page + (record ? '&record=1' : '')),
+  suggest: (q) => req('GET', '/api/suggest?q=' + enc(q)),
+  channel: (id, tab = 'videos', page = 0) =>
+    req('GET', '/api/channel/' + enc(id) + '?tab=' + tab + '&page=' + page),
+  video: (id, refresh) => req('GET', '/api/video/' + id + (refresh ? '?refresh=1' : '')),
+  sponsor: (id) => req('GET', '/api/sponsorblock/' + id),
+  feed: () => req('GET', '/api/feed'),
+  subs: () => req('GET', '/api/subscriptions'),
+  subscribe: (sub) => req('POST', '/api/subscriptions', sub),
+  unsubscribe: (id) => req('DELETE', '/api/subscriptions/' + enc(id)),
+  history: () => req('GET', '/api/history'),
+  progress: (entry) => req('POST', '/api/history', entry),
+  forget: (id) => req('DELETE', '/api/history' + (id ? '/' + id : '')),
+  searches: () => req('GET', '/api/searches'),
+  settings: () => req('GET', '/api/settings'),
+  saveSettings: (patch) => req('PUT', '/api/settings', patch),
+};

@@ -1,0 +1,219 @@
+import { h, icon } from './dom.js';
+import { activate, currentFocus, focus, focusFirst, move, onFocusChange, pushLayer, topLayer } from './nav.js';
+import { play, setPlayerHooks } from './player.js';
+import { loadState } from './state.js';
+import { channelScreen } from './screens/channel.js';
+import { homeScreen } from './screens/home.js';
+import { historyScreen, subscriptionsScreen } from './screens/library.js';
+import { searchScreen } from './screens/search.js';
+import { settingsScreen } from './screens/settings.js';
+
+// Arrow keys, OK and the LG/Samsung remote codes, plus desktop equivalents.
+const KEYS = {
+  37: 'left',
+  38: 'up',
+  39: 'right',
+  40: 'down',
+  13: 'enter',
+  27: 'back',
+  461: 'back',
+  10009: 'back',
+  415: 'play',
+  19: 'pause',
+  179: 'playpause',
+  10252: 'playpause',
+  413: 'stop',
+  417: 'ff',
+  412: 'rw',
+  228: 'ff',
+  227: 'rw',
+  33: 'pageup',
+  34: 'pagedown',
+};
+
+const TABS = [
+  ['home', 'Home', 'home', homeScreen],
+  ['search', 'Search', 'search', searchScreen],
+  ['subs', 'Subscriptions', 'subs', subscriptionsScreen],
+  ['history', 'History', 'history', historyScreen],
+  ['settings', 'Settings', 'settings', settingsScreen],
+];
+
+const ctx = {
+  play: (queue, index) => play(queue, index),
+  openChannel: (id) => openScreen(channelScreen(ctx, id)),
+};
+
+const stack = [];
+let activeTab = null;
+const host = h('main', { class: 'screens' });
+const navItems = {};
+const sidebar = h(
+  'nav',
+  { class: 'sidebar', dataset: { group: 'sidebar' } },
+  h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('play')), h('span', { class: 'logo-text' }, 'CouchTube')),
+  TABS.map(([key, label, iconName]) => {
+    const item = h(
+      'div',
+      { class: 'nav-item focusable', onActivate: () => showTab(key, true) },
+      icon(iconName),
+      h('span', { class: 'nav-label' }, label),
+    );
+    navItems[key] = item;
+    return item;
+  }),
+);
+const shell = h('div', { class: 'app' }, sidebar, host);
+
+function enter(screen) {
+  host.appendChild(screen.el);
+  const target = screen.initialFocus && screen.initialFocus();
+  if (target) focus(target);
+  else focusFirst(screen.el);
+}
+
+function showTab(key, fromNav) {
+  if (key === activeTab && stack.length === 1) {
+    if (fromNav) enter0();
+    return;
+  }
+  while (stack.length) {
+    const s = stack.pop();
+    if (s.destroy) s.destroy();
+    s.el.remove();
+  }
+  activeTab = key;
+  Object.keys(navItems).forEach((k) => navItems[k].classList.toggle('active', k === key));
+  sidebar.__last = navItems[key];
+  const screen = TABS.filter((t) => t[0] === key)[0][3](ctx);
+  stack.push(screen);
+  enter(screen);
+}
+
+function enter0() {
+  const s = stack[0];
+  const target = (s.el.__last && s.el.__last.isConnected && s.el.__last) || (s.initialFocus && s.initialFocus());
+  if (target) focus(target);
+  else focusFirst(s.el);
+}
+
+function openScreen(screen) {
+  const top = stack[stack.length - 1];
+  if (top) {
+    top.lastFocus = currentFocus();
+    top.el.classList.add('hidden');
+  }
+  stack.push(screen);
+  enter(screen);
+}
+
+function popScreen() {
+  if (stack.length <= 1) return false;
+  const s = stack.pop();
+  if (s.destroy) s.destroy();
+  s.el.remove();
+  const prev = stack[stack.length - 1];
+  prev.el.classList.remove('hidden');
+  if (prev.lastFocus && prev.lastFocus.isConnected) focus(prev.lastFocus);
+  else focusFirst(prev.el);
+  return true;
+}
+
+let lastBack = 0;
+
+// The TV browser may deliver Back both as a key and as a history pop; the
+// second one within a moment is the same press.
+function back() {
+  const now = Date.now();
+  if (now - lastBack < 350) return;
+  lastBack = now;
+  const layer = topLayer();
+  if (layer.onBack && layer.onBack()) return;
+  if (sidebar.contains(currentFocus())) {
+    enter0();
+    return;
+  }
+  if (popScreen()) return;
+  if (activeTab !== 'home') showTab('home');
+  else focus(navItems.home);
+}
+
+function typing() {
+  const a = document.activeElement;
+  return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+}
+
+let lastKeyAt = 0;
+
+document.addEventListener('keydown', (e) => {
+  let k = KEYS[e.keyCode];
+  if (e.keyCode === 8 && !typing()) k = 'back';
+  if (!k) return;
+  lastKeyAt = Date.now();
+  if (typing()) {
+    if (k === 'left' || k === 'right') return;
+    if (k === 'up' || k === 'down') document.activeElement.blur();
+    if (k === 'back' && e.keyCode !== 27 && e.keyCode !== 461) return;
+  }
+  e.preventDefault();
+  if (k === 'back') return back();
+  const layer = topLayer();
+  if (layer.onKey && layer.onKey(k, e)) return;
+  if (k === 'up' || k === 'down' || k === 'left' || k === 'right') move(k);
+  else if (k === 'enter') activate();
+  else if (k === 'pagedown') move('down');
+  else if (k === 'pageup') move('up');
+});
+
+// LG's Magic Remote is a pointer: hovering focuses, clicking activates, and the
+// wheel steps through rows.
+document.addEventListener('mousemove', (e) => {
+  if (Date.now() - lastKeyAt < 400 || (!e.movementX && !e.movementY)) return;
+  const el = e.target.closest && e.target.closest('.focusable');
+  if (el && el !== currentFocus() && topLayer().el.contains(el)) focus(el, { noScroll: true });
+});
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('.focusable');
+  if (!el || !topLayer().el.contains(el)) return;
+  focus(el, { noScroll: true });
+  activate();
+});
+let lastWheel = 0;
+document.addEventListener(
+  'wheel',
+  (e) => {
+    const now = Date.now();
+    if (now - lastWheel < 150) return;
+    lastWheel = now;
+    move(e.deltaY > 0 ? 'down' : 'up');
+  },
+  { passive: true },
+);
+
+window.addEventListener('popstate', () => {
+  history.pushState({ couchtube: 1 }, '');
+  back();
+});
+
+onFocusChange((el) => document.body.classList.toggle('nav-open', sidebar.contains(el)));
+
+async function start() {
+  document.body.appendChild(shell);
+  pushLayer({ el: shell });
+  history.pushState({ couchtube: 1 }, '');
+  setPlayerHooks({ openChannel: ctx.openChannel });
+  await loadState();
+  showTab('home');
+  openDeepLink();
+}
+
+// #/watch/<id> and #/channel/<id> open straight into a video or a channel.
+function openDeepLink() {
+  const m = /^#\/(watch|channel)\/([\w@.-]+)/.exec(location.hash);
+  if (!m) return;
+  history.replaceState({ couchtube: 1 }, '', location.pathname);
+  if (m[1] === 'watch') play([{ id: m[2], title: '' }], 0);
+  else ctx.openChannel(m[2]);
+}
+
+start();

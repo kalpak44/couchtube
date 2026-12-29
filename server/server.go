@@ -1,0 +1,499 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const pageSize = 30
+
+type server struct {
+	cfg    config
+	store  *store
+	yt     *ytdlp
+	client *http.Client
+
+	videos   *cache[*Video]
+	lists    *cache[*flatPlaylist]
+	sponsors *cache[[]Segment]
+	feeds    *cache[[]Item]
+}
+
+type channelPage struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Avatar      string `json:"avatar"`
+	Banner      string `json:"banner"`
+	Subscribers int64  `json:"subscribers"`
+	Description string `json:"description"`
+	Items       []Item `json:"items"`
+	More        bool   `json:"more"`
+}
+
+func newServer(cfg config, st *store, yt *ytdlp) *server {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &server{
+		cfg:      cfg,
+		store:    st,
+		yt:       yt,
+		client:   &http.Client{Transport: transport},
+		videos:   newCache[*Video](200),
+		lists:    newCache[*flatPlaylist](200),
+		sponsors: newCache[[]Segment](500),
+		feeds:    newCache[[]Item](500),
+	}
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
+
+	mux.HandleFunc("GET /api/search", s.handleSearch)
+	mux.HandleFunc("GET /api/suggest", s.handleSuggest)
+	mux.HandleFunc("GET /api/channel/{id}", s.handleChannel)
+	mux.HandleFunc("GET /api/video/{id}", s.handleVideo)
+	mux.HandleFunc("GET /api/sponsorblock/{id}", s.handleSponsor)
+	mux.HandleFunc("GET /api/captions/{id}", s.handleCaptions)
+	mux.HandleFunc("GET /api/feed", s.handleFeed)
+
+	mux.HandleFunc("GET /api/hls/{id}/master.m3u8", s.handleMaster)
+	mux.HandleFunc("GET /api/hls/p", s.handlePlaylist)
+	mux.HandleFunc("GET /api/hls/s", s.handleSegment)
+	mux.HandleFunc("GET /api/stream/{id}", s.handleProgressive)
+
+	mux.HandleFunc("GET /api/subscriptions", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.subs()) })
+	mux.HandleFunc("POST /api/subscriptions", s.handleSubscribe)
+	mux.HandleFunc("DELETE /api/subscriptions/{id}", s.handleUnsubscribe)
+	mux.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.history()) })
+	mux.HandleFunc("POST /api/history", s.handleProgress)
+	mux.HandleFunc("DELETE /api/history", s.handleForget)
+	mux.HandleFunc("DELETE /api/history/{id}", s.handleForget)
+	mux.HandleFunc("GET /api/searches", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.searches()) })
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.settings()) })
+	mux.HandleFunc("PUT /api/settings", s.handleSettings)
+
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		httpError(w, http.StatusNotFound, errors.New("not found"))
+	})
+	mux.Handle("/", s.static())
+	return logRequests(mux)
+}
+
+// --- Browsing --------------------------------------------------------------------------
+
+var (
+	videoIDRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	channelIDRe = regexp.MustCompile(`^(UC[A-Za-z0-9_-]{22}|@[\p{L}\p{N}._-]{1,100})$`)
+)
+
+func page(r *http.Request) int {
+	p, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if p < 0 || p > 20 {
+		return 0
+	}
+	return p
+}
+
+func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || len(q) > 200 {
+		httpError(w, http.StatusBadRequest, errors.New("missing query"))
+		return
+	}
+	p := page(r)
+	start, end := p*pageSize+1, (p+1)*pageSize
+	prefix := "ytsearch"
+	if r.URL.Query().Get("sort") == "date" {
+		prefix = "ytsearchdate"
+	}
+	key := fmt.Sprintf("%s:%d:%s", prefix, p, q)
+	list, err := s.lists.get(key, fixed[*flatPlaylist](15*time.Minute), func() (*flatPlaylist, error) {
+		return s.yt.flat(fmt.Sprintf("%s%d:%s", prefix, end, q), start, end)
+	})
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	if r.URL.Query().Get("record") == "1" && p == 0 {
+		_ = s.store.addSearch(q)
+	}
+	items := list.items("", "")
+	writeJSON(w, map[string]any{"items": items, "more": len(list.Entries) >= pageSize})
+}
+
+func (s *server) handleSuggest(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeJSON(w, []string{})
+		return
+	}
+	out, err := s.suggestions(q)
+	if err != nil {
+		writeJSON(w, []string{})
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *server) handleChannel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !channelIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad channel id"))
+		return
+	}
+	tab := r.URL.Query().Get("tab")
+	if tab != "streams" {
+		tab = "videos"
+	}
+	base := "https://www.youtube.com/channel/" + id
+	if strings.HasPrefix(id, "@") {
+		base = "https://www.youtube.com/" + id
+	}
+	p := page(r)
+	key := fmt.Sprintf("channel:%s:%s:%d", id, tab, p)
+	list, err := s.lists.get(key, fixed[*flatPlaylist](10*time.Minute), func() (*flatPlaylist, error) {
+		return s.yt.flat(base+"/"+tab, p*pageSize+1, (p+1)*pageSize)
+	})
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	out := channelPage{
+		ID:          first(list.ChannelID, id),
+		Name:        list.Channel,
+		Subscribers: int64(list.Followers),
+		Description: list.Description,
+		Items:       list.items(list.Channel, first(list.ChannelID, id)),
+		More:        len(list.Entries) >= pageSize,
+	}
+	for _, t := range list.Thumbnails {
+		switch t.ID {
+		case "avatar_uncropped":
+			out.Avatar = resizeArt(t.URL, "=s240")
+		case "banner_uncropped":
+			out.Banner = resizeArt(t.URL, "=w1920")
+		}
+	}
+	writeJSON(w, out)
+}
+
+// resizeArt asks for a TV-sized image; "=s0" is the full-size original, which
+// can be several megabytes for a banner.
+func resizeArt(u, size string) string {
+	if i := strings.LastIndex(u, "="); i > strings.LastIndex(u, "/") {
+		return u[:i] + size
+	}
+	return u
+}
+
+func (s *server) video(id string, refresh bool) (*Video, error) {
+	if refresh {
+		s.videos.del(id)
+	}
+	return s.videos.get(id, func(v *Video) time.Duration { return time.Until(v.expires) }, func() (*Video, error) {
+		return s.yt.video(id)
+	})
+}
+
+func (s *server) handleVideo(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, r.URL.Query().Get("refresh") == "1")
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	writeJSON(w, struct {
+		*Video
+		Position float64 `json:"position"`
+	}{v, s.store.position(id)})
+}
+
+func (s *server) handleSponsor(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	segs, err := s.sponsors.get(id, fixed[[]Segment](time.Hour), func() ([]Segment, error) { return s.sponsorSegments(id) })
+	if err != nil {
+		// Playback must not depend on SponsorBlock being up.
+		writeJSON(w, []Segment{})
+		return
+	}
+	writeJSON(w, segs)
+}
+
+func (s *server) handleCaptions(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	src, ok := v.subs[captionKey(r.URL.Query().Get("lang"), r.URL.Query().Get("auto") == "1")]
+	if !ok {
+		httpError(w, http.StatusNotFound, errors.New("no such caption track"))
+		return
+	}
+	u, err := url.Parse(src)
+	if err != nil || !strings.HasSuffix(u.Hostname(), "youtube.com") {
+		httpError(w, http.StatusBadGateway, errors.New("unexpected caption host"))
+		return
+	}
+	body, err := s.fetchText(src)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	_, _ = w.Write([]byte(body))
+}
+
+func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.subscriptionFeed())
+}
+
+// --- Streams ---------------------------------------------------------------------------
+
+func (s *server) handleMaster(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	if !v.HLS {
+		httpError(w, http.StatusNotFound, errors.New("no HLS stream"))
+		return
+	}
+	body, err := s.fetchText(v.masterURL)
+	if err != nil {
+		// An expired manifest is refreshed once before giving up.
+		if v, err = s.video(id, true); err == nil && v.HLS {
+			body, err = s.fetchText(v.masterURL)
+		}
+		if err != nil {
+			httpError(w, http.StatusBadGateway, err)
+			return
+		}
+	}
+	maxHeight, _ := strconv.Atoi(r.URL.Query().Get("max"))
+	writePlaylist(w, rewriteMaster(body, r.URL.Query().Get("codec"), maxHeight))
+}
+
+func (s *server) handlePlaylist(w http.ResponseWriter, r *http.Request) {
+	upstream, err := decodeURL(r.URL.Query().Get("u"), manifestHost)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err := s.fetchText(upstream)
+	if err != nil {
+		var ue *upstreamError
+		if errors.As(err, &ue) {
+			httpError(w, ue.status, err)
+		} else {
+			httpError(w, http.StatusBadGateway, err)
+		}
+		return
+	}
+	base, _ := url.Parse(upstream)
+	writePlaylist(w, rewriteMedia(body, base))
+}
+
+func (s *server) handleSegment(w http.ResponseWriter, r *http.Request) {
+	upstream, err := decodeURL(r.URL.Query().Get("u"), mediaHost)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.stream(w, r, upstream)
+}
+
+func (s *server) handleProgressive(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	if !v.Progressive {
+		httpError(w, http.StatusNotFound, errors.New("no progressive stream"))
+		return
+	}
+	s.stream(w, r, v.progURL)
+}
+
+func writePlaylist(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(body))
+}
+
+// --- Household state -------------------------------------------------------------------
+
+func (s *server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
+	var sub Sub
+	if err := readJSON(r, &sub); err != nil || !channelIDRe.MatchString(sub.ID) || !strings.HasPrefix(sub.ID, "UC") {
+		httpError(w, http.StatusBadRequest, errors.New("bad subscription"))
+		return
+	}
+	if err := s.store.subscribe(sub); err != nil {
+		httpError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, s.store.subs())
+}
+
+func (s *server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.unsubscribe(r.PathValue("id")); err != nil {
+		httpError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, s.store.subs())
+}
+
+func (s *server) handleProgress(w http.ResponseWriter, r *http.Request) {
+	var e HistoryEntry
+	if err := readJSON(r, &e); err != nil || !videoIDRe.MatchString(e.ID) {
+		httpError(w, http.StatusBadRequest, errors.New("bad history entry"))
+		return
+	}
+	if err := s.store.record(e); err != nil {
+		httpError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) handleForget(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.forget(r.PathValue("id")); err != nil {
+		httpError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	var patch map[string]json.RawMessage
+	if err := readJSON(r, &patch); err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.store.putSettings(patch); err != nil {
+		httpError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, s.store.settings())
+}
+
+// --- Static app ------------------------------------------------------------------------
+
+// static serves the web app; unknown paths get index.html so a reload on any
+// in-app route still loads the app.
+func (s *server) static() http.Handler {
+	files := http.FileServer(http.Dir(s.cfg.webDir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		p := filepath.Join(s.cfg.webDir, filepath.Clean("/"+r.URL.Path))
+		if info, err := os.Stat(p); err != nil || info.IsDir() {
+			http.ServeFile(w, r, filepath.Join(s.cfg.webDir, "index.html"))
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// --- Helpers ---------------------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func readJSON(r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(v)
+}
+
+func httpError(w http.ResponseWriter, status int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func ytFail(w http.ResponseWriter, err error) {
+	var ye *ytError
+	if errors.As(err, &ye) {
+		httpError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	log.Printf("upstream error: %v", err)
+	httpError(w, http.StatusBadGateway, err)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// logRequests logs API calls only; segment requests would drown everything else.
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/hls/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
+	})
+}

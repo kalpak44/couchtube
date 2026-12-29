@@ -1,5 +1,5 @@
 # Web app: a static bundle for TV browsers.
-FROM node:24.14.0-alpine AS web
+FROM node:26.15.1-alpine AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund

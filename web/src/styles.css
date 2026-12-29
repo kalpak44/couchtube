@@ -1295,8 +1295,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 46rem;
-  margin: -17rem 0 0 -23rem;
+  width: 60rem;
+  margin: -19rem 0 0 -30rem;
   padding: 3rem;
   box-sizing: border-box;
   border-radius: 1.25rem;
@@ -1324,7 +1324,8 @@ body {
 
 .signin-code {
   margin: 1rem 0 1.25rem;
-  font-size: 3.6rem;
+  font-size: 3rem;
+  white-space: nowrap;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -1417,4 +1418,33 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.signin-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
+.signin-scan {
+  margin-right: 3.5rem;
+}
+
+.signin-qr {
+  width: 16rem;
+  height: 16rem;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.signin-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.signin-type {
+  text-align: center;
 }

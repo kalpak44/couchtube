@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { api } from './api.js';
 import { h } from './dom.js';
 import { focus, popLayer, pushLayer } from './nav.js';
@@ -32,6 +33,7 @@ function signInDialog(done) {
   const where = h('div', { class: 'signin-url' }, 'google.com/device');
   const note = h('div', { class: 'signin-note' }, 'Waiting for approval…');
   const cancel = button('Cancel', null, () => close());
+  const qr = h('div', { class: 'signin-qr' });
   const el = h(
     'div',
     { class: 'menu-backdrop signin' },
@@ -39,10 +41,19 @@ function signInDialog(done) {
       'div',
       { class: 'signin-panel' },
       h('h2', null, 'Sign in to YouTube'),
-      h('p', null, 'On your phone or computer, go to'),
-      where,
-      h('p', null, 'and enter this code:'),
-      code,
+      h(
+        'div',
+        { class: 'signin-body' },
+        h('div', { class: 'signin-scan' }, qr, h('p', null, 'Scan with your phone')),
+        h(
+          'div',
+          { class: 'signin-type' },
+          h('p', null, 'Or go to'),
+          where,
+          h('p', null, 'and enter this code:'),
+          code,
+        ),
+      ),
       note,
       cancel,
     ),
@@ -67,6 +78,12 @@ function signInDialog(done) {
     .then((p) => {
       code.textContent = p.userCode;
       where.textContent = p.url.replace(/^https?:\/\/(www\.)?/, '');
+      // Google carries user_code through to its sign-in page, so the scan
+      // arrives with the code filled in and the phone only has to approve.
+      const q = qrcode(0, 'M');
+      q.addData(p.url + (p.url.indexOf('?') < 0 ? '?' : '&') + 'user_code=' + encodeURIComponent(p.userCode));
+      q.make();
+      qr.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
       timer = setInterval(async () => {
         const a = await refreshAccount().catch(() => null);
         if (!a) return;

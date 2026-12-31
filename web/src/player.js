@@ -268,10 +268,16 @@ class Player {
         enableWorker: true,
       }));
       hls.on(Hls.Events.ERROR, (_, d) => this.onHlsError(d));
-      hls.on(Hls.Events.LEVEL_SWITCHED, () => this.syncQuality());
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
+        const l = hls.levels[d.level];
+        this.report('switched', l && l.height, 'auto=' + hls.autoLevelEnabled);
+        this.syncQuality();
+      });
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.applyAudioPreference());
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.syncAudio());
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        this.reports = 0;
+        this.report('levels', hls.levels.map((l) => l.height + ':' + l.codecSet).join(' '), 'quality=' + s.quality, 'codec=' + this.codec, navigator.userAgent);
         if (this.wantLevel) {
           const i = this.levelIndex(this.wantLevel.height, this.wantLevel.fps);
           if (i >= 0) hls.currentLevel = i;
@@ -331,13 +337,18 @@ class Player {
     }
   }
 
+  // report sends what the TV's player did to the server log, a few lines per
+  // video, since the TV browser's console cannot be reached.
+  report(...parts) {
+    this.reports = (this.reports || 0) + 1;
+    if (this.reports > 20) return;
+    fetch('/api/log', { method: 'POST', body: [this.info && this.info.id].concat(parts).join(' | ') }).catch(() => {});
+  }
+
   onHlsError(d) {
-    if (!d.fatal) return;
     const level = this.hls && this.hls.levels[d.level != null ? d.level : this.hls.loadLevel];
-    fetch('/api/log', {
-      method: 'POST',
-      body: [this.info && this.info.id, d.type, d.details, d.error && d.error.message, level && level.height + ' ' + level.codecSet, navigator.userAgent].join(' | '),
-    }).catch(() => {});
+    this.report(d.fatal ? 'FATAL' : 'error', d.type, d.details, d.error && d.error.message, level && level.height + ' ' + level.codecSet, 'auto=' + (this.hls && this.hls.autoLevelEnabled));
+    if (!d.fatal) return;
     if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
       // Stream URLs expire after a few hours; fetch fresh ones once.
       if (!this.refreshed) {

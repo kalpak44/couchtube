@@ -301,6 +301,8 @@ type Video struct {
 
 	masterURL string
 	progURL   string
+	// Audio-only streams for music: Opus (itag 251) and AAC (itag 140).
+	audioURLs map[string]string
 	subs      map[string]string
 	expires   time.Time
 }
@@ -334,6 +336,7 @@ type rawVideo struct {
 		URL         string  `json:"url"`
 		ManifestURL string  `json:"manifest_url"`
 		Protocol    string  `json:"protocol"`
+		FormatNote  string  `json:"format_note"`
 		Width       int     `json:"width"`
 		Height      int     `json:"height"`
 		Rows        int     `json:"rows"`
@@ -346,6 +349,8 @@ type rawVideo struct {
 	Subtitles map[string][]rawSub `json:"subtitles"`
 	AutoCaps  map[string][]rawSub `json:"automatic_captions"`
 }
+
+var audioItags = map[string]string{"251": "opus", "140": "aac"}
 
 var expireRe = regexp.MustCompile(`expire[/=](\d+)`)
 
@@ -372,6 +377,7 @@ func (y *ytdlp) video(id string) (*Video, error) {
 		Chapters:    []Chapter{},
 		Captions:    []Caption{},
 		subs:        map[string]string{},
+		audioURLs:   map[string]string{},
 	}
 	if v.Published == 0 {
 		if t, err := time.Parse("20060102", r.UploadDate); err == nil {
@@ -387,6 +393,14 @@ func (y *ytdlp) video(id string) (*Video, error) {
 		}
 		if f.FormatID == "18" && f.Protocol == "https" {
 			v.progURL = f.URL
+		}
+		if codec := audioItags[strings.SplitN(f.FormatID, "-", 2)[0]]; codec != "" && f.Protocol == "https" && f.URL != "" {
+			// A dubbed video lists one per language; the original track wins, and
+			// the drc copies are skipped for their compressed dynamics.
+			original := f.FormatID == strings.SplitN(f.FormatID, "-", 2)[0] || strings.Contains(f.FormatNote, "original")
+			if !strings.Contains(f.FormatID, "drc") && (v.audioURLs[codec] == "" || original) {
+				v.audioURLs[codec] = f.URL
+			}
 		}
 		// sb0 is the sharpest; sb1 stands in when a video has no sb0.
 		if (f.FormatID == "sb0" || (f.FormatID == "sb1" && v.Storyboard == nil)) &&

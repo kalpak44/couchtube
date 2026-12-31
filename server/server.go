@@ -97,6 +97,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/hls/s", s.handleSegment)
 	mux.HandleFunc("GET /api/stream/{id}", s.handleProgressive)
 	mux.HandleFunc("GET /api/audio/{id}/index.m3u8", s.handleAudio)
+	mux.HandleFunc("GET /api/audio/{id}/{codec}", s.handleAudioFile)
 
 	mux.HandleFunc("GET /api/music/home", s.handleMusicHome)
 	mux.HandleFunc("GET /api/music/library", s.handleMusicLibrary)

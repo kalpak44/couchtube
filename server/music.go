@@ -661,3 +661,24 @@ func pickMuxedAudio(master string) string {
 	}
 	return best
 }
+
+// handleAudioFile serves one audio-only stream, opus or aac. Opus is the best
+// YouTube offers without Premium and never appears in the HLS manifests.
+func (s *server) handleAudioFile(w http.ResponseWriter, r *http.Request) {
+	id, codec := r.PathValue("id"), r.PathValue("codec")
+	if !videoIDRe.MatchString(id) || (codec != "opus" && codec != "aac") {
+		httpError(w, http.StatusBadRequest, errors.New("bad audio request"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	src := v.audioURLs[codec]
+	if src == "" {
+		httpError(w, http.StatusNotFound, errors.New("no "+codec+" stream"))
+		return
+	}
+	s.stream(w, r, src)
+}

@@ -19,6 +19,8 @@ const state = {
 };
 let audio = null;
 let hls = null;
+// direct is true while the song plays from an audio-only stream rather than HLS.
+let direct = false;
 let extending = false;
 
 function emit() {
@@ -82,12 +84,45 @@ function element() {
     }
   });
   audio.addEventListener('error', () => {
+    // A direct stream that fails gets one more try over HLS before skipping.
+    if (direct && state.current) {
+      direct = false;
+      attachHLS(audio, state.current.id);
+      audio.play().catch(() => {});
+      return;
+    }
     state.error = 'Could not play this song';
     state.loading = false;
     emit();
     setTimeout(() => next(true), 1500);
   });
   return audio;
+}
+
+// audioCodec is the audio-only stream this browser plays: Opus where WebM Opus
+// is supported, since it sounds best, else AAC.
+function audioCodec(a) {
+  if (a.canPlayType('audio/webm; codecs="opus"')) return 'opus';
+  if (a.canPlayType('audio/mp4; codecs="mp4a.40.2"')) return 'aac';
+  return '';
+}
+
+function attachHLS(a, id) {
+  if (hls) {
+    hls.destroy();
+    hls = null;
+  }
+  const src = '/api/audio/' + id + '/index.m3u8';
+  if (Hls.isSupported()) {
+    hls = new Hls({ maxBufferLength: 60, backBufferLength: 30 });
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (d.fatal) a.dispatchEvent(new Event('error'));
+    });
+    hls.loadSource(src);
+    hls.attachMedia(a);
+  } else {
+    a.src = src;
+  }
 }
 
 function load() {
@@ -103,17 +138,10 @@ function load() {
     hls.destroy();
     hls = null;
   }
-  const src = '/api/audio/' + it.id + '/index.m3u8';
-  if (Hls.isSupported()) {
-    hls = new Hls({ maxBufferLength: 60, backBufferLength: 30 });
-    hls.on(Hls.Events.ERROR, (_, d) => {
-      if (d.fatal) a.dispatchEvent(new Event('error'));
-    });
-    hls.loadSource(src);
-    hls.attachMedia(a);
-  } else {
-    a.src = src;
-  }
+  const codec = audioCodec(a);
+  direct = !!codec;
+  if (direct) a.src = '/api/audio/' + it.id + '/' + codec;
+  else attachHLS(a, it.id);
   a.play().catch(() => {
     state.loading = false;
     emit();

@@ -44,8 +44,9 @@ in deno.
 
 Videos whose stream URLs come scrambled need a TV PO token, which only a page on
 youtube.com can get, so they, and everything played signed out, go through yt-dlp
-as a short-lived subprocess, played as HLS with hls.js. yt-dlp is where the
-playback cookies are used.
+as a short-lived subprocess, which is where the playback cookies are used. Its
+formats play as DASH too where the player responses it saves give their byte
+ranges, and as HLS with hls.js otherwise.
 
 The server idles at about 20 MB. YouTube's stream URLs are locked to the
 server's IP and send no CORS headers, so the server proxies manifests and

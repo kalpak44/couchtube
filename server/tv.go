@@ -319,6 +319,7 @@ type rawFormat struct {
 	FPS              int    `json:"fps"`
 	IsDrc            bool   `json:"isDrc"`
 	ApproxDurationMs string `json:"approxDurationMs"`
+	ContentLength    string `json:"contentLength"`
 	InitRange        struct {
 		Start, End string
 	} `json:"initRange"`
@@ -644,6 +645,104 @@ func withQuery(u, key, value string) string {
 	q.Set(key, value)
 	p.RawQuery = q.Encode()
 	return p.String()
+}
+
+// --- Byte ranges for yt-dlp's formats ----------------------------------------------------
+
+type rangeKey struct {
+	itag int
+	clen string
+}
+
+type byteRanges struct{ init, index [2]int }
+
+// pageRanges reads the init and index ranges of every format in the player
+// responses yt-dlp saved, by itag and length, which tell apart the audio
+// languages one itag comes in.
+func pageRanges(dir string) map[rangeKey]byteRanges {
+	out := map[rangeKey]byteRanges{}
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if strings.Contains(f.Name(), "_s_player_") {
+			continue
+		}
+		b, err := os.ReadFile(dir + "/" + f.Name())
+		if err != nil || len(b) == 0 || b[0] != '{' {
+			continue
+		}
+		var p struct {
+			StreamingData struct {
+				AdaptiveFormats []rawFormat `json:"adaptiveFormats"`
+			} `json:"streamingData"`
+		}
+		if json.Unmarshal(b, &p) != nil {
+			continue
+		}
+		for _, af := range p.StreamingData.AdaptiveFormats {
+			if af.IndexRange.End == "" || af.ContentLength == "" {
+				continue
+			}
+			out[rangeKey{af.Itag, af.ContentLength}] = byteRanges{
+				init:  [2]int{atoi(af.InitRange.Start), atoi(af.InitRange.End)},
+				index: [2]int{atoi(af.IndexRange.Start), atoi(af.IndexRange.End)},
+			}
+		}
+	}
+	return out
+}
+
+// addDashStreams turns yt-dlp's audio-only and video-only formats into DASH
+// streams where their byte ranges are known, so a video yt-dlp resolves plays
+// the same way as one played the TV way.
+func addDashStreams(v *Video, r rawVideo, ranges map[rangeKey]byteRanges) {
+	for _, f := range r.Formats {
+		if f.Protocol != "https" || f.URL == "" || strings.Contains(f.FormatID, "drc") {
+			continue
+		}
+		isVideo := f.Vcodec != "" && f.Vcodec != "none" && f.Acodec == "none"
+		isAudio := f.Acodec != "" && f.Acodec != "none" && f.Vcodec == "none"
+		if !isVideo && !isAudio {
+			continue
+		}
+		itag := atoi(strings.SplitN(f.FormatID, "-", 2)[0])
+		rg, ok := ranges[rangeKey{itag, queryParam(f.URL, "clen")}]
+		if !ok {
+			continue
+		}
+		bitrate := int(f.Tbr * 1000)
+		if bitrate == 0 && r.Duration > 0 {
+			bitrate = int(f.Filesize * 8 / r.Duration)
+		}
+		ext := f.Ext
+		if ext == "m4a" {
+			ext = "mp4"
+		}
+		st := dashStream{Itag: itag, Bitrate: max(bitrate, 1), Width: f.Width, Height: f.Height, FPS: int(math.Round(f.FPS)),
+			HDR: f.DynRange != "" && f.DynRange != "SDR", Init: rg.init, Index: rg.index, URL: f.URL}
+		if isVideo {
+			st.Mime, st.Codecs = "video/"+ext, f.Vcodec
+			v.video = append(v.video, st)
+			continue
+		}
+		st.Mime, st.Codecs = "audio/"+ext, f.Acodec
+		st.Lang = f.Language
+		st.Original = strings.Contains(strings.ToLower(f.FormatNote), "original")
+		st.LangName = languageName(first(f.Language, "und"))
+		if st.Original {
+			st.LangName += " original"
+		}
+		v.audio = append(v.audio, st)
+	}
+	if len(v.video) == 0 || len(v.audio) == 0 {
+		v.video, v.audio = nil, nil
+		return
+	}
+	if len(audioLangs(v.audio)) == 1 {
+		for i := range v.audio {
+			v.audio[i].Original = true
+		}
+	}
+	v.DASH = true
 }
 
 // --- DASH manifest -----------------------------------------------------------------------

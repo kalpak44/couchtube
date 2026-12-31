@@ -121,6 +121,11 @@ func (y *ytdlp) run(args ...string) ([]byte, error) {
 // runWith passes ytArgs as YouTube extractor arguments, joined with the ones
 // the cookies need: a second --extractor-args for youtube would replace the first.
 func (y *ytdlp) runWith(ytArgs []string, args ...string) ([]byte, error) {
+	return y.runIn("", ytArgs, args...)
+}
+
+// runIn runs yt-dlp in dir, where --write-pages saves what it downloads.
+func (y *ytdlp) runIn(dir string, ytArgs []string, args ...string) ([]byte, error) {
 	y.sem <- struct{}{}
 	defer func() { <-y.sem }()
 
@@ -143,6 +148,7 @@ func (y *ytdlp) runWith(ytArgs []string, args ...string) ([]byte, error) {
 		full = append(full, "--extractor-args", "youtube:"+strings.Join(ytArgs, ";"))
 	}
 	cmd := exec.CommandContext(ctx, y.bin, append(full, args...)...)
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -393,6 +399,14 @@ type rawVideo struct {
 		ManifestURL string  `json:"manifest_url"`
 		Protocol    string  `json:"protocol"`
 		FormatNote  string  `json:"format_note"`
+		Ext         string  `json:"ext"`
+		Vcodec      string  `json:"vcodec"`
+		Acodec      string  `json:"acodec"`
+		Tbr         float64 `json:"tbr"`
+		Filesize    float64 `json:"filesize"`
+		Language    string  `json:"language"`
+		DynRange    string  `json:"dynamic_range"`
+		AvailableAt float64 `json:"available_at"`
 		Width       int     `json:"width"`
 		Height      int     `json:"height"`
 		Rows        int     `json:"rows"`
@@ -411,7 +425,14 @@ var audioItags = map[string]string{"251": "opus", "140": "aac"}
 var expireRe = regexp.MustCompile(`expire[/=](\d+)`)
 
 func (y *ytdlp) video(id string) (*Video, error) {
-	out, err := y.run("https://www.youtube.com/watch?v=" + id)
+	// The player responses yt-dlp saves carry each format's byte ranges, which
+	// its JSON leaves out and a DASH manifest needs.
+	pages, err := os.MkdirTemp("", "ytdlp-pages-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(pages)
+	out, err := y.runIn(pages, nil, "--write-pages", "https://www.youtube.com/watch?v="+id)
 	if err != nil {
 		return nil, err
 	}
@@ -468,9 +489,11 @@ func (y *ytdlp) video(id string) (*Video, error) {
 			v.Storyboard = sb
 		}
 	}
+	addDashStreams(v, r, pageRanges(pages))
+	waitAvailable(r)
 	v.HLS = v.masterURL != ""
 	v.Progressive = v.progURL != ""
-	if !v.HLS && !v.Progressive {
+	if !v.HLS && !v.Progressive && !v.DASH {
 		return nil, &ytError{msg: "No playable stream for this video"}
 	}
 
@@ -486,6 +509,18 @@ func (y *ytdlp) video(id string) (*Video, error) {
 	addCaptions(v, r.Subtitles, false)
 	addCaptions(v, r.AutoCaps, true)
 	return v, nil
+}
+
+// waitAvailable holds a freshly resolved video until YouTube serves its streams:
+// fetched earlier, every request is refused with 403 for about two seconds.
+func waitAvailable(r rawVideo) {
+	var at float64
+	for _, f := range r.Formats {
+		at = max(at, f.AvailableAt)
+	}
+	if wait := time.Until(time.Unix(int64(at), 0).Add(500 * time.Millisecond)); wait > 0 {
+		time.Sleep(min(wait, 15*time.Second))
+	}
 }
 
 // addCaptions keeps uploaded tracks in every language, and of the automatic ones

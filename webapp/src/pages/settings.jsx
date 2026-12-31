@@ -105,6 +105,52 @@ export function SettingsPage({ onSignIn }) {
       </div>
       <div class="setting">
         <span class="setting-text">
+          <span>Playback cookies</span>
+          <small>
+            {a.cookies
+              ? 'Videos play as your YouTube account'
+              : 'Needed when YouTube asks to confirm you’re not a bot: a cookies.txt exported from a signed-in browser'}
+          </small>
+        </span>
+        <span class="row-buttons">
+          <label class="btn primary">
+            {a.cookies ? 'Replace' : 'Upload'}
+            <input
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              onChange={async (e) => {
+                const f = e.currentTarget.files[0];
+                e.currentTarget.value = '';
+                if (!f) return;
+                try {
+                  await api.setCookies(await f.text());
+                  await refreshAccount();
+                  toast('Cookies saved');
+                } catch (err) {
+                  toast(err.message);
+                }
+                setTick((t) => t + 1);
+              }}
+            />
+          </label>
+          {a.cookies && (
+            <button
+              class="btn"
+              onClick={async () => {
+                await api.clearCookies().catch(() => {});
+                await refreshAccount().catch(() => {});
+                toast('Cookies removed');
+                setTick((t) => t + 1);
+              }}
+            >
+              Remove
+            </button>
+          )}
+        </span>
+      </div>
+      <div class="setting">
+        <span class="setting-text">
           <span>Link with TV code</span>
           <small>{cast && cast.remotes.length ? 'Connected: ' + cast.remotes.join(', ') : 'In the YouTube app: Cast → Link with TV code'}</small>
         </span>

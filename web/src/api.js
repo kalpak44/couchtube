@@ -39,5 +39,10 @@ export const api = {
   account: () => req('GET', '/api/account'),
   signIn: () => req('POST', '/api/account/signin'),
   signOut: () => req('DELETE', '/api/account'),
+  setCookies: async (text) => {
+    const res = await fetch('/api/account/cookies', { method: 'PUT', body: text });
+    if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || 'Upload failed');
+  },
+  clearCookies: () => req('DELETE', '/api/account/cookies'),
   castCode: () => req('GET', '/api/cast/code'),
 };

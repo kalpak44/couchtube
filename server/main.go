@@ -55,7 +55,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	yt := newYTDLP(cfg.ytdlp, filepath.Join(cfg.dataDir, "cache", "yt-dlp"), cfg.maxProcs)
+	yt := newYTDLP(cfg.ytdlp, filepath.Join(cfg.dataDir, "cache", "yt-dlp"),
+		filepath.Join(cfg.dataDir, "cookies.txt"), cfg.maxProcs)
 	if cfg.autoUpdate {
 		go yt.updateLoop(ctx)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -113,7 +114,16 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.store.settings()) })
 	mux.HandleFunc("PUT /api/settings", s.handleSettings)
 
-	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.account.status()) })
+	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) {
+		st := s.account.status()
+		st["cookies"] = s.yt.hasCookies()
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("PUT /api/account/cookies", s.handleCookies)
+	mux.HandleFunc("DELETE /api/account/cookies", func(w http.ResponseWriter, r *http.Request) {
+		s.yt.clearCookies()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/account/signin", s.handleSignIn)
 	mux.HandleFunc("GET /api/account/feed/{feed}", s.handleAccountFeed)
 	mux.HandleFunc("GET /api/account/channels", s.handleAccountChannels)
@@ -408,6 +418,19 @@ func (s *server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, p)
+}
+
+// handleCookies takes the body as cookies.txt; it is never served back.
+func (s *server) handleCookies(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err == nil {
+		err = s.yt.setCookies(b)
+	}
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- Streams ---------------------------------------------------------------------------

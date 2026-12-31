@@ -61,6 +61,14 @@ Then open `http://<host>:8092` on the TV.
 
 `#/watch/<video id>` and `#/channel/<id or @handle>` open a video or channel directly.
 
+### "Sign in to confirm you're not a bot"
+
+YouTube asks this of server IPs it distrusts, and yt-dlp then needs a signed-in browser
+session. In a private window, sign in to youtube.com, export its cookies with a
+cookies.txt extension, close the window, and upload the file in the phone or desktop
+app under Settings → Playback cookies. yt-dlp keeps the session fresh from then on; a
+throwaway Google account is safer than your main one.
+
 ## Develop
 
 `web/` is the TV app, plain JavaScript for Chrome 68; `webapp/` is the phone and

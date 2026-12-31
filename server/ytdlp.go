@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,10 +24,74 @@ type ytdlp struct {
 	bin      string
 	cacheDir string
 	sem      chan struct{}
+
+	// cookies is the signed-in browser session yt-dlp sends, without which
+	// YouTube answers the server's IP with "Sign in to confirm you're not a bot".
+	cookies   string
+	cookiesMu sync.Mutex
 }
 
-func newYTDLP(bin, cacheDir string, procs int) *ytdlp {
-	return &ytdlp{bin: bin, cacheDir: cacheDir, sem: make(chan struct{}, procs)}
+func newYTDLP(bin, cacheDir, cookies string, procs int) *ytdlp {
+	return &ytdlp{bin: bin, cacheDir: cacheDir, cookies: cookies, sem: make(chan struct{}, procs)}
+}
+
+func (y *ytdlp) hasCookies() bool {
+	_, err := os.Stat(y.cookies)
+	return err == nil
+}
+
+// setCookies takes a Netscape cookies.txt exported from a signed-in browser.
+func (y *ytdlp) setCookies(b []byte) error {
+	if !bytes.Contains(b, []byte(".youtube.com\t")) {
+		return errors.New("not a cookies.txt with youtube.com cookies")
+	}
+	y.cookiesMu.Lock()
+	defer y.cookiesMu.Unlock()
+	tmp := y.cookies + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, y.cookies)
+}
+
+func (y *ytdlp) clearCookies() {
+	y.cookiesMu.Lock()
+	defer y.cookiesMu.Unlock()
+	_ = os.Remove(y.cookies)
+}
+
+// cookieCopy gives each run its own copy, because yt-dlp rewrites the file on
+// exit and two runs writing one file at once would corrupt it.
+func (y *ytdlp) cookieCopy() string {
+	y.cookiesMu.Lock()
+	defer y.cookiesMu.Unlock()
+	b, err := os.ReadFile(y.cookies)
+	if err != nil {
+		return ""
+	}
+	f, err := os.CreateTemp(filepath.Dir(y.cookies), "cookies-*.txt")
+	if err != nil {
+		return ""
+	}
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(f.Name())
+		return ""
+	}
+	return f.Name()
+}
+
+// keepCookies saves the session YouTube rotated during a successful run, unless
+// the cookies were removed or replaced meanwhile.
+func (y *ytdlp) keepCookies(copyPath string, ok bool, before time.Time) {
+	y.cookiesMu.Lock()
+	defer y.cookiesMu.Unlock()
+	st, err := os.Stat(y.cookies)
+	if !ok || err != nil || st.ModTime().After(before) {
+		_ = os.Remove(copyPath)
+		return
+	}
+	_ = os.Rename(copyPath, y.cookies)
 }
 
 type ytError struct{ msg string }
@@ -39,12 +107,20 @@ func (y *ytdlp) run(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	full := append([]string{"--ignore-config", "--no-warnings", "--no-progress",
-		"--cache-dir", y.cacheDir, "-J"}, args...)
-	cmd := exec.CommandContext(ctx, y.bin, full...)
+	full := []string{"--ignore-config", "--no-warnings", "--no-progress",
+		"--cache-dir", y.cacheDir, "-J"}
+	started := time.Now()
+	jar := y.cookieCopy()
+	if jar != "" {
+		full = append(full, "--cookies", jar)
+	}
+	cmd := exec.CommandContext(ctx, y.bin, append(full, args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if jar != "" {
+		y.keepCookies(jar, err == nil, started)
+	}
 	if err != nil {
 		return nil, &ytError{msg: lastErrorLine(stderr.String(), err)}
 	}

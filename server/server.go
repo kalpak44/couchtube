@@ -119,6 +119,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) {
 		st := s.account.status()
 		st["cookies"] = s.yt.hasCookies()
+		st["cookiesExpired"] = s.yt.hasCookies() && !s.yt.cookiesSignedIn()
 		writeJSON(w, st)
 	})
 	mux.HandleFunc("PUT /api/account/cookies", s.handleCookies)

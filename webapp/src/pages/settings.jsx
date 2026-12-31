@@ -107,9 +107,11 @@ export function SettingsPage({ onSignIn }) {
         <span class="setting-text">
           <span>Playback cookies</span>
           <small>
-            {a.cookies
-              ? 'Videos play as your YouTube account'
-              : 'Needed when YouTube asks to confirm you’re not a bot: a cookies.txt exported from a signed-in browser'}
+            {a.cookiesExpired
+              ? 'YouTube signed these cookies out: export and upload new ones'
+              : a.cookies
+                ? 'Videos play as your YouTube account'
+                : 'Needed when YouTube asks to confirm you’re not a bot: a cookies.txt exported from a signed-in browser'}
           </small>
         </span>
         <span class="row-buttons">

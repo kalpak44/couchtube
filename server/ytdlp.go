@@ -40,6 +40,20 @@ func (y *ytdlp) hasCookies() bool {
 	return err == nil
 }
 
+// cookiesSignedIn reports whether the stored session is still signed in.
+// YouTube drops LOGIN_INFO when it signs a session out, and yt-dlp then runs
+// anonymously into the bot check.
+func (y *ytdlp) cookiesSignedIn() bool {
+	y.cookiesMu.Lock()
+	defer y.cookiesMu.Unlock()
+	b, err := os.ReadFile(y.cookies)
+	return err == nil && signedInJar(b)
+}
+
+func signedInJar(b []byte) bool {
+	return bytes.Contains(b, []byte("\tLOGIN_INFO\t"))
+}
+
 // setCookies takes a Netscape cookies.txt exported from a signed-in browser.
 func (y *ytdlp) setCookies(b []byte) error {
 	if !bytes.Contains(b, []byte(".youtube.com\t")) {
@@ -87,7 +101,9 @@ func (y *ytdlp) keepCookies(copyPath string, ok bool, before time.Time) {
 	y.cookiesMu.Lock()
 	defer y.cookiesMu.Unlock()
 	st, err := os.Stat(y.cookies)
-	if !ok || err != nil || st.ModTime().After(before) {
+	b, _ := os.ReadFile(copyPath)
+	// A session YouTube signed out is not saved over the uploaded one.
+	if !ok || err != nil || st.ModTime().After(before) || !signedInJar(b) {
 		_ = os.Remove(copyPath)
 		return
 	}
@@ -125,9 +141,26 @@ func (y *ytdlp) run(args ...string) ([]byte, error) {
 		y.keepCookies(jar, err == nil, started)
 	}
 	if err != nil {
-		return nil, &ytError{msg: lastErrorLine(stderr.String(), err)}
+		msg := lastErrorLine(stderr.String(), err)
+		if strings.Contains(msg, "not a bot") {
+			msg = y.botCheckMessage()
+		}
+		return nil, &ytError{msg: msg}
 	}
 	return out, nil
+}
+
+// botCheckMessage replaces yt-dlp's advice, which names command-line flags, with
+// what to do in CouchTube.
+func (y *ytdlp) botCheckMessage() string {
+	switch {
+	case !y.hasCookies():
+		return "YouTube wants this server signed in. Upload YouTube cookies on a phone or computer: Settings → Playback cookies."
+	case !y.cookiesSignedIn():
+		return "YouTube signed out the playback cookies. Upload new ones on a phone or computer: Settings → Playback cookies."
+	default:
+		return "YouTube refused this video even with the playback cookies. Upload fresh ones on a phone or computer: Settings → Playback cookies."
+	}
 }
 
 func lastErrorLine(stderr string, err error) string {

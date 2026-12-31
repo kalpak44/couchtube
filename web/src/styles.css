@@ -1384,15 +1384,7 @@ body {
   flex-direction: column;
 }
 
-/* Pushed to the bottom edge of the menu, with Now playing just above. */
-.now-item {
-  margin-top: auto;
-}
-
-.now-item:not(.hidden) + .account-item {
-  margin-top: 0;
-}
-
+/* Pushed to the bottom edge of the menu. */
 .account-item {
   margin-top: auto;
   margin-bottom: 0;

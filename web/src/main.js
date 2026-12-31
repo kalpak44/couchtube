@@ -65,7 +65,7 @@ const accountItem = h(
   accountAvatar,
   accountLabel,
 );
-// While music plays, the menu shows it above the profile; OK opens Now Playing.
+// While music plays, the menu shows it right under Music; OK opens Now Playing.
 const nowArt = h('span', { class: 'nav-avatar now-art' });
 const nowLabel = h('span', { class: 'nav-label' });
 const nowItem = h('div', { class: 'nav-item now-item focusable hidden', onActivate: () => openNowPlaying(ctx) }, nowArt, nowLabel);
@@ -93,9 +93,8 @@ const sidebar = h(
       h('span', { class: 'nav-label' }, label),
     );
     navItems[key] = item;
-    return item;
+    return key === 'music' ? [item, nowItem] : item;
   }),
-  nowItem,
   accountItem,
 );
 const shell = h('div', { class: 'app' }, sidebar, host);

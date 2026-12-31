@@ -45,3 +45,27 @@ func TestSplitMime(t *testing.T) {
 		t.Fatalf("%q %q", m, c)
 	}
 }
+
+func TestAdWaitAddsPreRollAds(t *testing.T) {
+	p := map[string]any{
+		"adPlacements": []any{
+			map[string]any{"adPlacementRenderer": map[string]any{
+				"config":   map[string]any{"adPlacementConfig": map[string]any{"kind": "AD_PLACEMENT_KIND_START"}},
+				"renderer": map[string]any{"instreamVideoAdRenderer": map[string]any{"playerVars": "length_seconds=15&x=1"}},
+			}},
+			map[string]any{"adPlacementRenderer": map[string]any{
+				"config":   map[string]any{"adPlacementConfig": map[string]any{"kind": "AD_PLACEMENT_KIND_MILLISECONDS"}},
+				"renderer": map[string]any{"instreamVideoAdRenderer": map[string]any{"playerVars": "length_seconds=30"}},
+			}},
+		},
+		"adSlots": []any{map[string]any{"adSlotRenderer": map[string]any{
+			"adSlotMetadata": map[string]any{"triggerEvent": "SLOT_TRIGGER_EVENT_BEFORE_CONTENT"},
+			"fulfillmentContent": map[string]any{"fulfilledLayout": map[string]any{"playerBytesAdLayoutRenderer": map[string]any{
+				"renderingContent": map[string]any{"instreamVideoAdRenderer": map[string]any{"skipOffsetMilliseconds": 5000.0, "playerVars": "length_seconds=60"}},
+			}}},
+		}}},
+	}
+	if got := adWait(p); got.Seconds() != 20 {
+		t.Fatalf("wait %v, want 20s: a 15s pre-roll plus one skippable after 5s; a mid-roll does not count", got)
+	}
+}

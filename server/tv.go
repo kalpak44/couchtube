@@ -497,6 +497,7 @@ func (s *server) tvVideo(id string) (*Video, error) {
 		v.Captions = append(v.Captions, Caption{Lang: t.LanguageCode, Name: label, Auto: auto})
 	}
 	v.Storyboard = parseStoryboard(p.Storyboards.Spec.Spec, v.Duration)
+	v.availableAt = time.Now().Add(adWait(raw))
 	// The TV player names nothing: no title, channel or description.
 	s.watchMetadata(v)
 
@@ -887,6 +888,9 @@ func (s *server) handleDash(w http.ResponseWriter, r *http.Request) {
 		ytFail(w, err)
 		return
 	}
+	if !s.waitAvailable(r, v) {
+		return
+	}
 	if !v.DASH {
 		httpError(w, http.StatusNotFound, errors.New("no DASH stream"))
 		return
@@ -895,6 +899,77 @@ func (s *server) handleDash(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/dash+xml")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, dashManifest(v, r.URL.Query().Get("codec"), maxHeight))
+}
+
+// adWait is how long YouTube withholds the streams for the pre-roll ads it
+// would show: each ad's length, or its skip time where it can be skipped.
+func adWait(p map[string]any) time.Duration {
+	var ads []map[string]any
+	placements, _ := p["adPlacements"].([]any)
+	for _, x := range placements {
+		pr, _ := path(x, "adPlacementRenderer").(map[string]any)
+		if path(pr, "config", "adPlacementConfig", "kind") == "AD_PLACEMENT_KIND_START" {
+			if ad, ok := path(pr, "renderer", "instreamVideoAdRenderer").(map[string]any); ok {
+				ads = append(ads, ad)
+			}
+		}
+	}
+	slots, _ := p["adSlots"].([]any)
+	for _, x := range slots {
+		sr, _ := path(x, "adSlotRenderer").(map[string]any)
+		if path(sr, "adSlotMetadata", "triggerEvent") != "SLOT_TRIGGER_EVENT_BEFORE_CONTENT" {
+			continue
+		}
+		content := path(sr, "fulfillmentContent", "fulfilledLayout", "playerBytesAdLayoutRenderer", "renderingContent")
+		if ad, ok := path(content, "instreamVideoAdRenderer").(map[string]any); ok {
+			ads = append(ads, ad)
+		}
+		layouts, _ := path(content, "playerBytesSequentialLayoutRenderer", "sequentialLayouts").([]any)
+		for _, l := range layouts {
+			if ad, ok := path(l, "playerBytesAdLayoutRenderer", "renderingContent", "instreamVideoAdRenderer").(map[string]any); ok {
+				ads = append(ads, ad)
+			}
+		}
+	}
+	var total time.Duration
+	for _, ad := range ads {
+		if ms, ok := ad["skipOffsetMilliseconds"].(float64); ok {
+			total += time.Duration(ms) * time.Millisecond
+			continue
+		}
+		vars, _ := ad["playerVars"].(string)
+		q, _ := url.ParseQuery(vars)
+		total += time.Duration(atoi(q.Get("length_seconds"))) * time.Second
+	}
+	return total
+}
+
+// path walks nested JSON objects by key.
+func path(o any, keys ...string) any {
+	for _, k := range keys {
+		m, ok := o.(map[string]any)
+		if !ok {
+			return nil
+		}
+		o = m[k]
+	}
+	return o
+}
+
+// waitAvailable holds a stream request until YouTube serves the video's
+// streams; fetched sooner, every one is refused with 403. False when the
+// client left meanwhile.
+func (s *server) waitAvailable(r *http.Request, v *Video) bool {
+	wait := time.Until(v.availableAt)
+	if wait <= 0 {
+		return true
+	}
+	select {
+	case <-time.After(min(wait, 2*time.Minute)):
+		return true
+	case <-r.Context().Done():
+		return false
+	}
 }
 
 // logTVFallback notes why a video went to yt-dlp; being signed out is not news.

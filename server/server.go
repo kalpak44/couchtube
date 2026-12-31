@@ -286,11 +286,14 @@ func (s *server) video(id string, refresh bool) (*Video, error) {
 	}
 	return s.videos.get(id, func(v *Video) time.Duration { return time.Until(v.expires) }, func() (*Video, error) {
 		v, err := s.tvVideo(id)
-		if err == nil {
-			return v, nil
+		if err != nil {
+			logTVFallback(id, err)
+			v, err = s.yt.video(id)
 		}
-		logTVFallback(id, err)
-		return s.yt.video(id)
+		if err == nil && v.availableAt.After(time.Now()) {
+			v.AvailableAt = v.availableAt.Unix()
+		}
+		return v, err
 	})
 }
 
@@ -478,6 +481,9 @@ func (s *server) handleMaster(w http.ResponseWriter, r *http.Request) {
 		ytFail(w, err)
 		return
 	}
+	if !s.waitAvailable(r, v) {
+		return
+	}
 	if !v.HLS {
 		httpError(w, http.StatusNotFound, errors.New("no HLS stream"))
 		return
@@ -592,6 +598,9 @@ func (s *server) handleProgressive(w http.ResponseWriter, r *http.Request) {
 	v, err := s.video(id, false)
 	if err != nil {
 		ytFail(w, err)
+		return
+	}
+	if !s.waitAvailable(r, v) {
 		return
 	}
 	if !v.Progressive {

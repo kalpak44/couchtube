@@ -358,11 +358,15 @@ type Video struct {
 	Storyboard  *Storyboard `json:"storyboard,omitempty"`
 	// DASH is set for a video played the TV way, from /api/dash/{id}/manifest.mpd.
 	DASH bool `json:"dash"`
+	// AvailableAt is when YouTube starts serving the streams: the length of the
+	// pre-roll ads it would have shown, or their skip time, after the request.
+	AvailableAt int64 `json:"availableAt,omitempty"`
 
-	video     []dashStream
-	audio     []dashStream
-	masterURL string
-	progURL   string
+	availableAt time.Time
+	video       []dashStream
+	audio       []dashStream
+	masterURL   string
+	progURL     string
 	// Audio-only streams for music: Opus (itag 251) and AAC (itag 140).
 	audioURLs map[string]string
 	subs      map[string]string
@@ -490,7 +494,11 @@ func (y *ytdlp) video(id string) (*Video, error) {
 		}
 	}
 	addDashStreams(v, r, pageRanges(pages))
-	waitAvailable(r)
+	for _, f := range r.Formats {
+		if at := time.Unix(int64(f.AvailableAt), 0); at.After(v.availableAt) {
+			v.availableAt = at
+		}
+	}
 	v.HLS = v.masterURL != ""
 	v.Progressive = v.progURL != ""
 	if !v.HLS && !v.Progressive && !v.DASH {
@@ -509,18 +517,6 @@ func (y *ytdlp) video(id string) (*Video, error) {
 	addCaptions(v, r.Subtitles, false)
 	addCaptions(v, r.AutoCaps, true)
 	return v, nil
-}
-
-// waitAvailable holds a freshly resolved video until YouTube serves its streams:
-// fetched earlier, every request is refused with 403 for about two seconds.
-func waitAvailable(r rawVideo) {
-	var at float64
-	for _, f := range r.Formats {
-		at = max(at, f.AvailableAt)
-	}
-	if wait := time.Until(time.Unix(int64(at), 0).Add(500 * time.Millisecond)); wait > 0 {
-		time.Sleep(min(wait, 15*time.Second))
-	}
 }
 
 // addCaptions keeps uploaded tracks in every language, and of the automatic ones

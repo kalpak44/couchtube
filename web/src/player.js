@@ -5,7 +5,7 @@ import { pauseMusic } from './music.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
-import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, canPlay, profileOf } from './media.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, canPlay, profileOf } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
 import { DashEngine } from './dash.js';
 import { fmtAge, fmtDuration, fmtViews, thumb } from './util.js';
@@ -219,6 +219,7 @@ class Player {
     }
     if (token !== this.loadToken) return;
     this.info = info;
+    if (adWait(info) > 2) toast(adWaitNote(info));
     this.item = Object.assign({}, item, {
       title: info.title,
       channel: info.channel,

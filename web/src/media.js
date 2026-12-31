@@ -44,3 +44,13 @@ export function profileOf(codec) {
   if (codec.indexOf('av01') === 0) return 'av1';
   return 'avc';
 }
+
+// adWait is how many seconds remain before YouTube serves a video's streams:
+// it holds them for the pre-roll ads it would have played.
+export function adWait(info) {
+  return Math.ceil((info.availableAt || 0) - Date.now() / 1000);
+}
+
+export function adWaitNote(info) {
+  return 'Starts in ' + adWait(info) + ' s: YouTube holds it for its ad time';
+}

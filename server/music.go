@@ -580,6 +580,9 @@ func (s *server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		ytFail(w, err)
 		return
 	}
+	if !s.waitAvailable(r, v) {
+		return
+	}
 	if !v.HLS {
 		httpError(w, http.StatusNotFound, errors.New("no audio stream"))
 		return
@@ -673,6 +676,9 @@ func (s *server) handleAudioFile(w http.ResponseWriter, r *http.Request) {
 	v, err := s.video(id, false)
 	if err != nil {
 		ytFail(w, err)
+		return
+	}
+	if !s.waitAvailable(r, v) {
 		return
 	}
 	src := v.audioURLs[codec]

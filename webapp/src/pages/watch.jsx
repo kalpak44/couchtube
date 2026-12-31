@@ -1,7 +1,7 @@
 import Hls from 'hls.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
-import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, profileOf } from '../../../web/src/media.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, profileOf } from '../../../web/src/media.js';
 import { pauseMusic } from '../../../web/src/music.js';
 import { DashEngine } from '../../../web/src/dash.js';
 import { SB_CATEGORIES, getSettings, isSubscribed, recordProgress, toggleSub } from '../../../web/src/state.js';
@@ -48,6 +48,7 @@ class Session {
     }
     if (!this.alive) return;
     this.info = info;
+    if (adWait(info) > 2) toast(adWaitNote(info));
     api.sponsor(this.id).then((segs) => {
       if (!this.alive) return;
       const prefs = getSettings().sb;

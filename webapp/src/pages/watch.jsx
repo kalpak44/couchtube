@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
 import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, profileOf } from '../../../web/src/media.js';
 import { pauseMusic } from '../../../web/src/music.js';
+import { DashEngine } from '../../../web/src/dash.js';
 import { SB_CATEGORIES, getSettings, isSubscribed, recordProgress, toggleSub } from '../../../web/src/state.js';
 import { fmtAge, fmtCount, fmtDuration, fmtViews } from '../../../web/src/util.js';
 import { Icon, VideoCard } from '../components.jsx';
@@ -71,8 +72,10 @@ class Session {
     const v = this.video;
     this.codec = profile || BEST_PROFILE;
     v.playbackRate = s.speed || 1;
-    if (this.info.hls && Hls.isSupported()) {
-      const hls = (this.hls = new Hls({
+    // A video played the TV way comes as DASH; the rest as HLS.
+    const Engine = this.info.dash ? DashEngine : Hls;
+    if ((this.info.dash || this.info.hls) && Engine.isSupported()) {
+      const hls = (this.hls = new Engine({
         startPosition: start > 0 ? start : -1,
         maxBufferLength: 30,
         backBufferLength: 30,
@@ -91,7 +94,11 @@ class Session {
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.applyAudioPreference());
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.change());
       hls.on(Hls.Events.ERROR, (_, d) => this.onError(d));
-      hls.loadSource('/api/hls/' + this.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || ''));
+      hls.loadSource(
+        this.info.dash
+          ? '/api/dash/' + this.id + '/manifest.mpd?codec=' + this.codec + '&max=' + (s.maxHeight || 0)
+          : '/api/hls/' + this.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || ''),
+      );
       hls.attachMedia(v);
     } else {
       // Safari plays HLS itself.

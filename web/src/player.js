@@ -7,6 +7,7 @@ import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } fro
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
 import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, canPlay, profileOf } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
+import { DashEngine } from './dash.js';
 import { fmtAge, fmtDuration, fmtViews, thumb } from './util.js';
 
 const SB_LABELS = {};
@@ -256,10 +257,14 @@ class Player {
     this.codec = profile || BEST_PROFILE;
     this.wantLevel = height ? { height, fps } : null;
     this.muxed = null;
-    const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref());
+    // A video played the TV way comes as DASH; the rest as HLS.
+    const Engine = info.dash ? DashEngine : Hls;
+    const url = info.dash
+      ? '/api/dash/' + info.id + '/manifest.mpd?codec=' + this.codec + '&max=' + (s.maxHeight || 0)
+      : '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref());
 
-    if (info.hls && Hls.isSupported()) {
-      const hls = (this.hls = new Hls({
+    if ((info.dash || info.hls) && Engine.isSupported()) {
+      const hls = (this.hls = new Engine({
         startPosition: start > 0 ? start : -1,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
@@ -291,7 +296,7 @@ class Player {
           if (i >= 0) hls.currentLevel = i;
         }
         this.tryPlay();
-        this.loadLanguages();
+        if (!info.dash) this.loadLanguages();
       });
       hls.loadSource(url);
       hls.attachMedia(v);

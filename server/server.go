@@ -31,6 +31,9 @@ type server struct {
 	feeds    *cache[[]Item]
 	cast     *caster
 	account  *account
+	// tvScripts and solver serve the TV path, which tv.go describes.
+	tvScripts *tvScripts
+	solver    *nSolver
 
 	musicPages   *cache[*MusicPage]
 	musicRadio   *cache[[]MusicItem]
@@ -75,6 +78,8 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 	}
 	s.cast = newCaster(cfg.castName, cfg.dataDir, s.client)
 	s.account = newAccount(cfg.dataDir, s.client)
+	s.tvScripts = &tvScripts{client: s.client}
+	s.solver = newNSolver(cfg.ytdlp)
 	s.account.browser = yt.webSession
 	return s
 }
@@ -92,6 +97,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/feed", s.handleFeed)
 
 	mux.HandleFunc("GET /api/hls/{id}/master.m3u8", s.handleMaster)
+	mux.HandleFunc("GET /api/dash/{id}/manifest.mpd", s.handleDash)
 	mux.HandleFunc("GET /api/hls/{id}/variants", s.handleVariants)
 	mux.HandleFunc("GET /api/hls/{id}/languages", s.handleLanguages)
 	mux.HandleFunc("GET /api/hls/p", s.handlePlaylist)
@@ -279,6 +285,11 @@ func (s *server) video(id string, refresh bool) (*Video, error) {
 		s.videos.del(id)
 	}
 	return s.videos.get(id, func(v *Video) time.Duration { return time.Until(v.expires) }, func() (*Video, error) {
+		v, err := s.tvVideo(id)
+		if err == nil {
+			return v, nil
+		}
+		logTVFallback(id, err)
 		return s.yt.video(id)
 	})
 }
@@ -495,6 +506,10 @@ func (s *server) handleVariants(w http.ResponseWriter, r *http.Request) {
 	v, err := s.video(id, false)
 	if err != nil {
 		ytFail(w, err)
+		return
+	}
+	if v.DASH {
+		writeJSON(w, dashVariants(v))
 		return
 	}
 	if !v.HLS {

@@ -35,11 +35,22 @@ guess, and the device remembers it.
 
 ## How it works
 
-A Go server runs yt-dlp as a short-lived subprocess to resolve videos, so the
-server itself idles at about 20 MB. YouTube's stream URLs are locked to the
-server's IP and send no CORS headers, so the server proxies the HLS playlists
-and segments; the browser plays them with hls.js. The web app is plain
-JavaScript bundled for Chrome 68, the engine of webOS 5.
+Signed in with the TV code, the server first asks YouTube's TV player for a
+video, as SmartTube does. That request passes YouTube's bot check without
+cookies, and gives every quality, HDR and each audio language as separate
+streams, which the server describes as a DASH manifest and the browser plays
+with Shaka Player. Its throttling parameter is solved with yt-dlp's own solver
+in deno.
+
+Videos whose stream URLs come scrambled need a TV PO token, which only a page on
+youtube.com can get, so they, and everything played signed out, go through yt-dlp
+as a short-lived subprocess, played as HLS with hls.js. yt-dlp is where the
+playback cookies are used.
+
+The server idles at about 20 MB. YouTube's stream URLs are locked to the
+server's IP and send no CORS headers, so the server proxies manifests and
+segments. The web app is plain JavaScript bundled for Chrome 68, the engine of
+webOS 5.
 
 yt-dlp updates itself at start and daily, because YouTube changes break older
 releases within weeks.

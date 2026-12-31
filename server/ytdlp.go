@@ -350,7 +350,11 @@ type Video struct {
 	Chapters    []Chapter   `json:"chapters"`
 	Captions    []Caption   `json:"captions"`
 	Storyboard  *Storyboard `json:"storyboard,omitempty"`
+	// DASH is set for a video played the TV way, from /api/dash/{id}/manifest.mpd.
+	DASH bool `json:"dash"`
 
+	video     []dashStream
+	audio     []dashStream
 	masterURL string
 	progURL   string
 	// Audio-only streams for music: Opus (itag 251) and AAC (itag 140).

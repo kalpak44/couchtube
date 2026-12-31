@@ -112,7 +112,10 @@ func (y *ytdlp) run(args ...string) ([]byte, error) {
 	started := time.Now()
 	jar := y.cookieCopy()
 	if jar != "" {
-		full = append(full, "--cookies", jar)
+		// Signed in, yt-dlp skips the clients that serve HLS; web_safari is the one
+		// that takes cookies and still returns a master playlist.
+		full = append(full, "--cookies", jar,
+			"--extractor-args", "youtube:player_client=default,web_safari")
 	}
 	cmd := exec.CommandContext(ctx, y.bin, append(full, args...)...)
 	var stderr bytes.Buffer

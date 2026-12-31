@@ -124,7 +124,7 @@ function enter(screen) {
 
 function showTab(key, fromNav) {
   if (key === activeTab && stack.length === 1) {
-    if (fromNav) enter0();
+    if (fromNav) enterTop();
     return;
   }
   while (stack.length) {
@@ -140,8 +140,10 @@ function showTab(key, fromNav) {
   enter(screen);
 }
 
-function enter0() {
-  const s = stack[0];
+// enterTop returns to what was focused on the open screen, which Right from the
+// expanded menu cannot find by position: the menu covers the content's left edge.
+function enterTop() {
+  const s = stack[stack.length - 1];
   const target = (s.el.__last && s.el.__last.isConnected && s.el.__last) || (s.initialFocus && s.initialFocus());
   if (target) focus(target);
   else focusFirst(s.el);
@@ -184,8 +186,8 @@ function back() {
     return;
   }
   if (popScreen()) return;
-  if (activeTab !== 'home') showTab('home');
-  else focus(navItems.home);
+  // As in YouTube's TV app, Back on a tab opens the menu on that tab.
+  focus(navItems[activeTab] || navItems.home);
 }
 
 function confirmExit() {
@@ -252,6 +254,7 @@ document.addEventListener('keydown', (e) => {
   if (layer.onKey && layer.onKey(k, e)) return;
   // The remote's play button drives music while browsing.
   if ((k === 'play' || k === 'pause' || k === 'playpause') && musicState().current) return toggleMusic();
+  if (k === 'right' && sidebar.contains(currentFocus()) && stack.length) return enterTop();
   if (k === 'up' || k === 'down' || k === 'left' || k === 'right') move(k);
   else if (k === 'enter') activate();
   else if (k === 'pagedown') move('down');

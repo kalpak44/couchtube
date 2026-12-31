@@ -93,8 +93,15 @@ export function move(dir) {
   }
   // A column like the side menu keeps Up and Down to itself, so they never
   // slip into content that sits under it while it is expanded.
-  const column = (dir === 'up' || dir === 'down') && current.closest('[data-column]');
-  const candidates = column ? all.filter((el) => column.contains(el)) : all;
+  const vertical = dir === 'up' || dir === 'down';
+  const column = vertical && current.closest('[data-column]');
+  // Nor do Up and Down from the content enter the column: on the last row, Down
+  // would otherwise land on the profile at the bottom of the menu. Left reaches it.
+  const candidates = column
+    ? all.filter((el) => column.contains(el))
+    : vertical
+      ? all.filter((el) => !el.closest('[data-column]'))
+      : all;
   const r = current.getBoundingClientRect();
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;

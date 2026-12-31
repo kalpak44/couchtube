@@ -64,10 +64,25 @@ Then open `http://<host>:8092` on the TV.
 ### "Sign in to confirm you're not a bot"
 
 YouTube asks this of server IPs it distrusts, and yt-dlp then needs a signed-in browser
-session. In a private window, sign in to youtube.com, export its cookies with a
-cookies.txt extension, close the window, and upload the file in the phone or desktop
-app under Settings → Playback cookies. yt-dlp keeps the session fresh from then on; a
-throwaway Google account is safer than your main one.
+session, uploaded as a `cookies.txt`:
+
+1. Install [Get cookies.txt LOCALLY](https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY)
+   from the Chrome Web Store. It is open source and keeps the cookies on your machine.
+   Avoid the older extension called just "Get cookies.txt", which was pulled for
+   stealing cookies.
+2. Allow it in Incognito: open `chrome://extensions`, then the extension's **Details**,
+   and turn on **Allow in Incognito**.
+3. Open an Incognito window (⇧⌘N, or Ctrl+Shift+N) and sign in at youtube.com. Play any
+   video for a second so the session is fully set up.
+4. Click the extension's icon, keep the format as **Netscape**, and click **Export**. It
+   saves a file like `www.youtube.com_cookies.txt`.
+5. Close the Incognito window. Browsing on in it makes YouTube rotate the session, and
+   the exported cookies stop working.
+6. Open CouchTube on a phone or computer, go to **Settings → Playback cookies**, click
+   **Upload** and pick that file.
+
+yt-dlp keeps the session fresh from then on. A throwaway Google account is safer than
+your main one, since YouTube can flag accounts used this way.
 
 ## Develop
 

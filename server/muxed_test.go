@@ -68,3 +68,10 @@ https://manifest.googlevideo.com/1080
 		t.Fatalf("kept %q", got)
 	}
 }
+
+func TestMuxedLanguagesOriginalFirst(t *testing.T) {
+	got := muxedLanguages(muxedMaster)
+	if len(got) != 2 || got[0].Lang != "ru" || !got[0].Original || got[0].Name != "Russian" || got[1].Lang != "en-US" || !got[1].Dubbed {
+		t.Fatalf("languages %+v", got)
+	}
+}

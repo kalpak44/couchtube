@@ -65,6 +65,10 @@ export function settingsScreen() {
       });
   }
 
+  // editing is the Home row whose name and search the two fields below change,
+  // or null while they add a new row.
+  let editing = null;
+
   function render(focusKey) {
     const s = getSettings();
     clear(list);
@@ -165,11 +169,17 @@ export function settingsScreen() {
           openMenu({
             title: r.title,
             options: [
+              { value: 'edit', label: r.type === 'search' ? 'Edit name and search' : 'Rename' },
               { value: 'up', label: 'Move up' },
               { value: 'down', label: 'Move down' },
               { value: 'remove', label: 'Remove' },
             ],
             onSelect: (v) => {
+              if (v === 'edit') {
+                editing = i;
+                render('add-name');
+                return;
+              }
               const rows = getSettings().homeRows.slice();
               const [item] = rows.splice(i, 1);
               let at = i;
@@ -183,27 +193,33 @@ export function settingsScreen() {
         ),
       );
     });
-    // A new row takes a name first, then the search that fills it.
+    // A new row takes a name first, then the search that fills it; Edit fills the
+    // same fields with a row's own.
+    const edited = editing != null ? getSettings().homeRows[editing] : null;
     const nameInput = h('input', {
       class: 'setting-input focusable',
       type: 'text',
-      placeholder: 'New row: its name, then press OK',
+      value: edited ? edited.title : '',
+      placeholder: edited ? 'Row name, then press OK' : 'New row: its name, then press OK',
       onActivate: () => {
         if (document.activeElement !== nameInput) return nameInput.focus();
         nameInput.blur();
+        if (edited && edited.type !== 'search') return saveEdit('');
         focus(input);
         input.focus();
       },
     });
     const input = h('input', {
-      class: 'setting-input focusable',
+      class: 'setting-input focusable' + (edited && edited.type !== 'search' ? ' hidden' : ''),
       type: 'text',
-      placeholder: 'Its search, then press OK to add the row',
+      value: edited ? edited.q || '' : '',
+      placeholder: edited ? 'Its search, then press OK to save' : 'Its search, then press OK to add the row',
       onActivate: () => {
         if (document.activeElement !== input) return input.focus();
         const q = input.value.trim();
         if (!q) return;
         input.blur();
+        if (edited) return saveEdit(q);
         const title = nameInput.value.trim() || q.charAt(0).toUpperCase() + q.slice(1);
         const rows = getSettings().homeRows.concat([{ type: 'search', title, q }]);
         setSetting('homeRows', rows);
@@ -211,6 +227,19 @@ export function settingsScreen() {
         render('add-name');
       },
     });
+    function saveEdit(q) {
+      const rows = getSettings().homeRows.slice();
+      const row = Object.assign({}, rows[editing]);
+      row.title = nameInput.value.trim() || row.title;
+      if (row.type === 'search') row.q = q;
+      rows[editing] = row;
+      const key = 'row.' + editing;
+      editing = null;
+      setSetting('homeRows', rows);
+      toast('Saved “' + row.title + '”');
+      render(key);
+    }
+    if (edited) list.appendChild(h('div', { class: 'section-note' }, 'Editing “' + edited.title + '”'));
     add('add-name', nameInput);
     add('add', input);
     if (refocus) focus(refocus);

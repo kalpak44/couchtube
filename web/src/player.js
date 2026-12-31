@@ -255,7 +255,8 @@ class Player {
     this.speedBtn.__label.textContent = v.playbackRate + 'x';
     this.codec = profile || BEST_PROFILE;
     this.wantLevel = height ? { height, fps } : null;
-    const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || '');
+    this.muxed = null;
+    const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref());
 
     if (info.hls && Hls.isSupported()) {
       const hls = (this.hls = new Hls({
@@ -290,11 +291,12 @@ class Player {
           if (i >= 0) hls.currentLevel = i;
         }
         this.tryPlay();
+        this.loadLanguages();
       });
       hls.loadSource(url);
       hls.attachMedia(v);
     } else if (info.hls && v.canPlayType('application/vnd.apple.mpegurl')) {
-      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || ''), start);
+      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref()), start);
     } else if (info.progressive) {
       this.nativeSource('/api/stream/' + info.id, start);
     } else {
@@ -634,8 +636,32 @@ class Player {
     badges.forEach((b) => this.qualityEl.appendChild(h('span', { class: 'qbadge' }, b)));
   }
 
+  audioPref() {
+    return this.audioOverride != null ? this.audioOverride : getSettings().audioLang || '';
+  }
+
+  // loadLanguages finds the languages of a manifest that bakes the audio into
+  // each quality, where hls.js sees no audio tracks to switch between.
+  loadLanguages() {
+    const id = this.info.id;
+    api
+      .languages(id, this.audioPref())
+      .then((r) => {
+        if (!this.info || this.info.id !== id) return;
+        this.muxed = r.languages.length > 1 ? r : null;
+        this.syncAudio();
+      })
+      .catch(() => {});
+  }
+
   syncAudio() {
     const tracks = (this.hls && this.hls.audioTracks) || [];
+    if (tracks.length < 2 && this.muxed) {
+      const cur = this.muxed.languages.filter((l) => l.lang === this.muxed.selected)[0];
+      this.audioBtn.classList.remove('hidden');
+      this.audioBtn.__label.textContent = cur ? cur.name : 'Audio';
+      return;
+    }
     this.audioBtn.classList.toggle('hidden', tracks.length < 2);
     const t = tracks[this.hls ? this.hls.audioTrack : -1];
     this.audioBtn.__label.textContent = t ? shortAudio(t) : 'Audio';
@@ -840,6 +866,7 @@ class Player {
 
   audioMenu() {
     const tracks = (this.hls && this.hls.audioTracks) || [];
+    if (tracks.length < 2 && this.muxed) return this.muxedAudioMenu();
     openMenu({
       title: 'Audio track',
       options: tracks
@@ -849,6 +876,27 @@ class Player {
       onSelect: (i) => {
         this.audioOverride = tracks[i].default || /original/i.test(tracks[i].name || '') ? '' : tracks[i].lang;
         this.hls.audioTrack = i;
+      },
+    });
+  }
+
+  // muxedAudioMenu switches language by reloading the stream in it, at the
+  // same position and quality.
+  muxedAudioMenu() {
+    const langs = this.muxed.languages;
+    openMenu({
+      title: 'Audio track',
+      options: langs.map((l) => ({ label: l.name, value: l.lang, sub: l.original ? 'Original' : l.dubbed ? 'Auto-dubbed' : l.lang })),
+      current: this.muxed.selected,
+      onSelect: (lang) => {
+        if (lang === this.muxed.selected) return;
+        const l = langs.filter((x) => x.lang === lang)[0];
+        this.audioOverride = l && l.original ? '' : lang;
+        const cur = this.hls && !this.hls.autoLevelEnabled && this.hls.levels[this.hls.currentLevel];
+        const t = this.video.currentTime;
+        this.detach();
+        this.setBusy(true);
+        this.attach(t, this.codec, cur ? cur.height : 0, cur ? cur.frameRate || 0 : 0);
       },
     });
   }

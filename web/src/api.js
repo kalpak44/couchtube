@@ -20,6 +20,7 @@ export const api = {
     req('GET', '/api/channel/' + enc(id) + '?tab=' + tab + '&page=' + page),
   video: (id, refresh) => req('GET', '/api/video/' + id + (refresh ? '?refresh=1' : '')),
   variants: (id) => req('GET', '/api/hls/' + id + '/variants'),
+  languages: (id, audio) => req('GET', '/api/hls/' + id + '/languages?audio=' + enc(audio || '')),
   sponsor: (id) => req('GET', '/api/sponsorblock/' + id),
   feed: () => req('GET', '/api/feed'),
   accountFeed: (feed, c) => req('GET', '/api/account/feed/' + feed + (c ? '?c=' + enc(c) : '')),

@@ -138,6 +138,57 @@ func variantAudio(line string) (string, bool) {
 	return m[1], original
 }
 
+// AudioLang is one language a muxed manifest carries.
+type AudioLang struct {
+	Lang     string `json:"lang"`
+	Name     string `json:"name"`
+	Original bool   `json:"original"`
+	Dubbed   bool   `json:"dubbed"`
+}
+
+// TV browsers predate Intl.DisplayNames, so the server names the languages.
+var languageNames = map[string]string{
+	"ar": "Arabic", "bg": "Bulgarian", "cs": "Czech", "de": "German", "el": "Greek", "en": "English",
+	"es": "Spanish", "fr": "French", "hi": "Hindi", "id": "Indonesian", "it": "Italian", "ja": "Japanese",
+	"ko": "Korean", "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian",
+	"sv": "Swedish", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "vi": "Vietnamese", "zh": "Chinese",
+}
+
+func languageName(lang string) string {
+	if n := languageNames[strings.ToLower(strings.SplitN(lang, "-", 2)[0])]; n != "" {
+		return n
+	}
+	return lang
+}
+
+// muxedLanguages lists each language once, the original first.
+func muxedLanguages(body string) []AudioLang {
+	seen := map[string]bool{}
+	out := []AudioLang{}
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		l, orig := variantAudio(line)
+		if l == "" || seen[l] {
+			continue
+		}
+		seen[l] = true
+		dubbed := false
+		if x := xtagsAttr.FindStringSubmatch(line); x != nil {
+			tags, _ := base64.RawStdEncoding.DecodeString(strings.TrimRight(x[1], "="))
+			dubbed = bytes.Contains(tags, []byte("dubbed"))
+		}
+		a := AudioLang{Lang: l, Name: languageName(l), Original: orig, Dubbed: dubbed}
+		if orig {
+			out = append([]AudioLang{a}, out...)
+		} else {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // muxedAudio picks one language when the manifest repeats every quality per
 // audio track with the audio baked in: left mixed, the player switches between
 // languages as it switches quality. The preferred language wins, then the

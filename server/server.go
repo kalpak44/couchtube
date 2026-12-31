@@ -93,6 +93,7 @@ func (s *server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/hls/{id}/master.m3u8", s.handleMaster)
 	mux.HandleFunc("GET /api/hls/{id}/variants", s.handleVariants)
+	mux.HandleFunc("GET /api/hls/{id}/languages", s.handleLanguages)
 	mux.HandleFunc("GET /api/hls/p", s.handlePlaylist)
 	mux.HandleFunc("GET /api/hls/s", s.handleSegment)
 	mux.HandleFunc("GET /api/stream/{id}", s.handleProgressive)
@@ -496,6 +497,36 @@ func (s *server) handleVariants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, listVariants(body))
+}
+
+// handleLanguages lists the audio languages baked into the variants, and the one
+// the master playlist plays for ?audio=. It is empty when the manifest carries
+// separate audio renditions, which the player lists itself.
+func (s *server) handleLanguages(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !videoIDRe.MatchString(id) {
+		httpError(w, http.StatusBadRequest, errors.New("bad video id"))
+		return
+	}
+	v, err := s.video(id, false)
+	if err != nil {
+		ytFail(w, err)
+		return
+	}
+	out := struct {
+		Languages []AudioLang `json:"languages"`
+		Selected  string      `json:"selected"`
+	}{Languages: []AudioLang{}}
+	if v.HLS {
+		body, err := s.fetchText(v.masterURL)
+		if err != nil {
+			httpError(w, http.StatusBadGateway, err)
+			return
+		}
+		out.Languages = muxedLanguages(body)
+		out.Selected, _ = muxedAudio(body, r.URL.Query().Get("audio"))
+	}
+	writeJSON(w, out)
 }
 
 func (s *server) handlePlaylist(w http.ResponseWriter, r *http.Request) {

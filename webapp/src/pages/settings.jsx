@@ -58,6 +58,8 @@ export function SettingsPage({ onSignIn }) {
   const [cast, setCast] = useState(null);
   const [newRow, setNewRow] = useState('');
   const [newName, setNewName] = useState('');
+  // editing is the Home row the form changes, or null while it adds one.
+  const [editing, setEditing] = useState(null);
   const s = getSettings();
   const a = getAccount();
   const set = (k, v) => {
@@ -252,7 +254,23 @@ export function SettingsPage({ onSignIn }) {
             >
               ↓
             </button>
-            <button class="btn small" onClick={() => set('homeRows', s.homeRows.filter((_, j) => j !== i))}>
+            <button
+              class="btn small"
+              onClick={() => {
+                setEditing(i);
+                setNewName(r.title);
+                setNewRow(r.q || '');
+              }}
+            >
+              Edit
+            </button>
+            <button
+              class="btn small"
+              onClick={() => {
+                set('homeRows', s.homeRows.filter((_, j) => j !== i));
+                setEditing(null);
+              }}
+            >
               Remove
             </button>
           </span>
@@ -263,6 +281,18 @@ export function SettingsPage({ onSignIn }) {
         onSubmit={(e) => {
           e.preventDefault();
           const q = newRow.trim();
+          const row = editing != null && s.homeRows[editing];
+          if (row) {
+            if (row.type === 'search' && !q) return;
+            const rows = s.homeRows.slice();
+            rows[editing] = Object.assign({}, row, { title: newName.trim() || row.title }, row.type === 'search' ? { q } : {});
+            set('homeRows', rows);
+            setEditing(null);
+            setNewRow('');
+            setNewName('');
+            toast('Saved “' + rows[editing].title + '”');
+            return;
+          }
           if (!q) return;
           const title = newName.trim() || q.charAt(0).toUpperCase() + q.slice(1);
           set('homeRows', s.homeRows.concat([{ type: 'search', title, q }]));
@@ -272,10 +302,25 @@ export function SettingsPage({ onSignIn }) {
         }}
       >
         <input class="text-input" placeholder="Row name" value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
-        <input class="text-input" placeholder="Search" value={newRow} onInput={(e) => setNewRow(e.currentTarget.value)} />
+        {!(editing != null && s.homeRows[editing] && s.homeRows[editing].type !== 'search') && (
+          <input class="text-input" placeholder="Search" value={newRow} onInput={(e) => setNewRow(e.currentTarget.value)} />
+        )}
         <button class="btn primary" type="submit">
-          Add
+          {editing != null ? 'Save' : 'Add'}
         </button>
+        {editing != null && (
+          <button
+            class="btn"
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setNewRow('');
+              setNewName('');
+            }}
+          >
+            Cancel
+          </button>
+        )}
       </form>
     </div>
   );

@@ -6,7 +6,6 @@ import { ROW_LANGS, SB_CATEGORIES, getAccount, getSettings, rowLangName, setSett
 import { openMenu, toast } from '../ui.js';
 import { support } from '../player.js';
 
-const HEIGHTS = [0, 2160, 1440, 1080, 720, 480];
 const LANGS = [
   ['', 'Original'],
   ['en', 'English'],
@@ -201,6 +200,7 @@ export function settingsScreen() {
 
     list.appendChild(h('h2', { class: 'section-title' }, 'Playback'));
     const sup = support();
+    add('quality', rowEl('Video quality', 'Always the best', () => {}, 'Lowered only while a video keeps buffering; the player’s Quality menu changes it for one video'));
     const yes = (v) => (v === null ? 'unknown' : v ? 'yes' : 'no');
     add(
       'support',
@@ -211,13 +211,6 @@ export function settingsScreen() {
         'H.264 ' + yes(sup.h264) + ' · VP9 ' + yes(sup.vp9) + ' · VP9 HDR ' + yes(sup.vp9hdr) + ' · AV1 ' + yes(sup.av1) + ' · HDR display ' + yes(sup.hdrScreen),
       ),
     );
-    const starts = [
-      { value: 'best', label: 'Best supported', sub: 'The highest quality this TV can decode, lowered only if it keeps buffering' },
-      { value: 'auto', label: 'Automatic', sub: 'Starts by bandwidth and adapts as it plays' },
-    ];
-    add('quality', rowEl('Starting quality', label(starts, s.quality), choose('Starting quality', 'quality', starts)));
-    const heights = HEIGHTS.map((v) => ({ value: v, label: v ? v + 'p' : 'Automatic' }));
-    add('maxHeight', rowEl('Maximum quality', label(heights, s.maxHeight), choose('Maximum quality', 'maxHeight', heights)));
     const langs = LANGS.map(([value, l]) => ({ value, label: l }));
     add('audioLang', rowEl('Preferred audio language', label(langs, s.audioLang), choose('Audio language', 'audioLang', langs), 'Picks a dubbed track when the video has one'));
     const caps = [{ value: '', label: 'Off' }].concat(LANGS.slice(1).map(([value, l]) => ({ value, label: l })));

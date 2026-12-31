@@ -39,8 +39,9 @@ export const FALLBACK = { hdr: 'vp9', vp9: 'avc', av1: 'avc' };
 // profileOf names the format of a level's video codec, as the server does.
 export function profileOf(codec) {
   if (!codec) return '';
-  if (codec.indexOf('vp09.02') === 0) return 'hdr';
-  if (codec.indexOf('vp09') === 0) return 'vp9';
+  // Some streams carry the short names, vp9 and vp9.2, instead of vp09.xx.
+  if (codec.indexOf('vp09.02') === 0 || codec.indexOf('vp9.2') === 0) return 'hdr';
+  if (codec.indexOf('vp09') === 0 || codec.indexOf('vp9') === 0) return 'vp9';
   if (codec.indexOf('av01') === 0) return 'av1';
   return 'avc';
 }

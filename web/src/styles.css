@@ -1500,20 +1500,36 @@ body {
 
 .mcard {
   flex: none;
-  width: 15rem;
-  margin-right: 1.5rem;
+  width: 16rem;
+  margin-right: 1.75rem;
+}
+
+.mcard.wide {
+  width: 28.4rem;
+}
+
+.mcard.lead {
+  width: 20rem;
+}
+
+.mcard.lead.wide {
+  width: 35.5rem;
 }
 
 .mcard-art {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 15rem;
-  height: 15rem;
+  width: 100%;
+  height: 16rem;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--surface-2);
   transition: transform 0.2s var(--ease), box-shadow 0.2s;
+}
+
+.mcard.lead .mcard-art {
+  height: 20rem;
 }
 
 .mcard.round .mcard-art {
@@ -1537,9 +1553,17 @@ body {
   box-shadow: 0 0 0 0.25rem var(--focus), 0 1.25rem 2.5rem rgba(0, 0, 0, 0.6);
 }
 
+.mcard-title,
+.mcard-sub,
+.card-title,
+.card-meta {
+  /* Above the shadow of the focused tile. */
+  position: relative;
+}
+
 .mcard-title {
-  margin-top: 0.8rem;
-  font-size: 1.1rem;
+  margin-top: 1.1rem;
+  font-size: 1.2rem;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1640,8 +1664,8 @@ body {
 }
 
 .coll-art {
-  width: 18rem;
-  height: 18rem;
+  width: 22rem;
+  height: 22rem;
   flex: none;
   border-radius: var(--radius);
   overflow: hidden;
@@ -1706,35 +1730,64 @@ body {
   overflow: hidden;
 }
 
-.np-backdrop {
-  position: absolute;
-  top: -10%;
-  left: -10%;
-  right: -10%;
-  bottom: -10%;
-  background-size: cover;
-  background-position: center;
-  opacity: 0.35;
-  filter: blur(3rem);
-}
 
 .np-main {
   position: relative;
+  box-sizing: border-box;
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 4rem 3rem 4rem 6rem;
+  padding: 2rem 4rem 2rem 6rem;
   min-width: 0;
 }
 
 .np-art {
-  width: 26rem;
-  height: 26rem;
+  width: 30rem;
+  height: 30rem;
   border-radius: 1rem;
   overflow: hidden;
   background: var(--surface-2);
   box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.6);
+}
+
+.np-art.wide {
+  width: 53.3rem;
+}
+
+.np-tabs {
+  display: flex;
+  align-self: flex-start;
+  margin-bottom: 2rem;
+  padding: 0.3rem;
+  border-radius: 2rem;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.np-tab {
+  display: flex;
+  align-items: center;
+  padding: 0.6rem 1.5rem;
+  border-radius: 2rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #d9dde3;
+}
+
+.np-tab .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-right: 0.6rem;
+}
+
+.np-tab.selected {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.np-tab.focused {
+  background: var(--focus);
+  color: #000;
 }
 
 .np-art img {
@@ -1744,8 +1797,7 @@ body {
 }
 
 .np-info {
-  margin-top: 2.5rem;
-  max-width: 60rem;
+  margin-top: 2rem;
 }
 
 .np-title {
@@ -1770,7 +1822,7 @@ body {
 }
 
 .np-bar {
-  margin-top: 2rem;
+  margin-top: 1.5rem;
 }
 
 .np-times {
@@ -1784,7 +1836,37 @@ body {
 
 .np-buttons {
   display: flex;
-  margin-top: 1.25rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+/* Labels show on the focused control and on switches that are on. */
+.np-buttons .pbtn-label {
+  opacity: 0;
+}
+
+.np-buttons .pbtn.focused .pbtn-label,
+.np-buttons .pbtn.on .pbtn-label,
+.np-buttons .pbtn.loading .pbtn-label {
+  opacity: 1;
+}
+
+.np-buttons .np-play .icon {
+  width: 3.4rem;
+  height: 3.4rem;
+}
+
+.np-queue .track-art {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+
+.np-queue .trackrow.now {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.np-queue .trackrow.now.focused {
+  background: var(--focus);
 }
 
 .pbtn.on {
@@ -1811,6 +1893,122 @@ body {
   bottom: 2rem;
   left: 0;
   right: 3rem;
+}
+
+/* --- Ambient colour and modes ------------------------------------------------------------- */
+
+.ambient {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+/* Open, the menu covers tiles, which would show through its labels. */
+.nav-open .sidebar,
+.music-mode.nav-open .sidebar {
+  background: var(--bg);
+}
+
+/* Drawn at an eighth of the size and scaled up, so the blur stays cheap. */
+.ambient-art {
+  position: absolute;
+  top: -10%;
+  left: -10%;
+  width: 15%;
+  height: 15%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(0.6rem);
+  transform: scale(8);
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+.ambient-art.shown {
+  opacity: 0.4;
+}
+
+.screen.music .ambient-art.shown {
+  opacity: 0.3;
+}
+
+.screen.music .ambient::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(0deg, var(--bg) 15%, rgba(3, 3, 3, 0) 100%);
+}
+
+.music-mode {
+  --bg: #030303;
+  --surface: #121212;
+  --surface-2: #242424;
+}
+
+.music-mode .sidebar {
+  background: linear-gradient(90deg, rgba(3, 3, 3, 0.98), rgba(3, 3, 3, 0.85));
+}
+
+.music-mode .logo-mark {
+  border-radius: 50%;
+}
+
+.logo-mark,
+.logo-text,
+.nav-tabs {
+  flex: none;
+}
+
+.sidebar .logo {
+  margin-bottom: 1.5rem;
+}
+
+.switch-item {
+  margin-bottom: 1.5rem;
+}
+
+.switch-icon {
+  background: var(--surface-2);
+}
+
+.switch-item .switch-icon .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.mcard-art .letterboxed,
+.np-art .letterboxed,
+.coll-art .letterboxed {
+  transform: scale(1.334);
+}
+
+.wide .letterboxed,
+.wide.np-art .letterboxed {
+  transform: none;
+}
+
+img.broken {
+  visibility: hidden;
+}
+
+.mcard.skeleton .mcard-art,
+.mcard.skeleton .mcard-title {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.mcard.skeleton .mcard-title {
+  width: 70%;
+  height: 1.2rem;
+  border-radius: 0.3rem;
+  background: var(--surface-2);
 }
 
 /* --- Home row editor --------------------------------------------------------------------- */

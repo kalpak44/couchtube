@@ -3,7 +3,8 @@ import { h } from '../dom.js';
 import { currentFocus, focus } from '../nav.js';
 import { getAccount, getSettings, historyList } from '../state.js';
 import { row } from '../ui.js';
-import { backdrop, debounce, fmtDuration, metaLine, thumb } from '../util.js';
+import { sharpArt, videoArt } from '../art.js';
+import { debounce, fmtDuration, metaLine } from '../util.js';
 
 function continueItems() {
   return historyList()
@@ -27,9 +28,6 @@ function loadRow(def) {
 
 export function homeScreen(ctx) {
   const heroImg = h('img', { class: 'hero-img', alt: '' });
-  heroImg.onerror = () => {
-    if (heroImg.dataset.id && heroImg.src.indexOf('maxres') >= 0) heroImg.src = thumb(heroImg.dataset.id);
-  };
   const heroTitle = h('h1', { class: 'hero-title' });
   const heroMeta = h('div', { class: 'hero-meta' });
   const hero = h(
@@ -46,7 +44,9 @@ export function homeScreen(ctx) {
     heroImg.classList.remove('shown');
     heroImg.dataset.id = item.id;
     heroImg.onload = () => heroImg.classList.add('shown');
-    heroImg.src = backdrop(item.id);
+    sharpArt(videoArt(item.id), 84, (url) => {
+      if (heroImg.dataset.id === item.id) heroImg.src = url;
+    });
     heroTitle.textContent = item.title;
     heroMeta.textContent = [item.channel, metaLine(item), item.duration ? fmtDuration(item.duration) : item.live ? 'LIVE' : '']
       .filter(Boolean)
@@ -57,23 +57,29 @@ export function homeScreen(ctx) {
   let continueRow = null;
   let heroSet = false;
 
+  // settle moves the focus to a card once the placeholder or row that held it
+  // is gone, unless the user already moved somewhere else.
+  function settle() {
+    const cur = currentFocus();
+    if (cur && cur.isConnected && (!el.contains(cur) || cur.offsetParent)) return;
+    const cards = Array.prototype.filter.call(rows.querySelectorAll('.card.focusable'), (c) => c.offsetParent);
+    if (cards.length) focus(cards[0]);
+  }
+
+  function hide(r) {
+    r.el.classList.add('hidden');
+    settle();
+  }
+
   function populate(r, items) {
-    if (!items.length) {
-      r.el.classList.add('hidden');
-      return;
-    }
+    if (!items.length) return hide(r);
     r.el.classList.remove('hidden');
     r.setItems(items, rowOpts);
     if (!heroSet) {
       heroSet = true;
       setHero(items[0]);
     }
-    // Take focus once content exists, unless the user already moved somewhere.
-    const cur = currentFocus();
-    if (!cur || !cur.isConnected || (el.contains(cur) === false && !document.querySelector('.sidebar').contains(cur))) {
-      const firstCard = rows.querySelector('.card.focusable');
-      if (firstCard) focus(firstCard);
-    }
+    settle();
   }
 
   getSettings().homeRows.forEach((def) => {
@@ -82,7 +88,7 @@ export function homeScreen(ctx) {
     if (def.type === 'continue') continueRow = r;
     loadRow(def)
       .then((items) => populate(r, items))
-      .catch(() => r.el.classList.add('hidden'));
+      .catch(() => hide(r));
   });
 
   const onHistory = () => {

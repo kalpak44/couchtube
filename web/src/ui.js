@@ -1,14 +1,14 @@
 import { h, clear, icon } from './dom.js';
 import { focus, pushLayer, popLayer } from './nav.js';
 import { historyEntry } from './state.js';
-import { fmtDuration, metaLine, thumb } from './util.js';
+import { artImg, videoArt } from './art.js';
+import { fmtDuration, metaLine } from './util.js';
 
 export function card(item, opts) {
   opts = opts || {};
   const hist = historyEntry(item.id);
   const progress = item.watched || (hist && hist.duration ? Math.min(1, hist.position / hist.duration) : 0);
-  const img = h('img', { class: 'card-img', src: thumb(item.id), alt: '' });
-  img.onerror = () => img.classList.add('broken');
+  const img = artImg(videoArt(item.id), 20, 'card-img');
   const meta = opts.hideChannel ? metaLine(item) : [item.channel, metaLine(item)].filter(Boolean).join(' • ');
   const el = h(
     'div',
@@ -31,17 +31,18 @@ export function card(item, opts) {
   return el;
 }
 
-function skeletons(n) {
+// Placeholders of a Home row take the focus, so the menu closes while it loads.
+function skeletons(n, cls) {
   const out = [];
   for (let i = 0; i < n; i++) {
-    out.push(h('div', { class: 'card skeleton' }, h('div', { class: 'card-thumb' }), h('div', { class: 'card-title' })));
+    out.push(h('div', { class: 'card skeleton' + (cls ? ' ' + cls : '') }, h('div', { class: 'card-thumb' }), h('div', { class: 'card-title' })));
   }
   return out;
 }
 
 // row renders a titled horizontal strip that starts as placeholders.
 export function row(title) {
-  const track = h('div', { class: 'track' }, skeletons(6));
+  const track = h('div', { class: 'track' }, skeletons(6, 'focusable'));
   const el = h('section', { class: 'row', dataset: { group: 'row' } }, h('h2', { class: 'row-title' }, title), h('div', { class: 'row-viewport' }, track));
   return {
     el,

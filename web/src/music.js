@@ -208,6 +208,30 @@ export function jumpTo(i) {
   load();
 }
 
+// resumeSong picks a song up at a position, after its video played.
+export function resumeSong(item, t) {
+  let i = -1;
+  state.queue.forEach((q, n) => {
+    if (i < 0 && q.id === item.id) i = n;
+  });
+  if (i < 0) {
+    state.queue = [item];
+    i = 0;
+  }
+  const a = element();
+  if (i === state.index && state.current && state.current.id === item.id && a.readyState) {
+    a.currentTime = t;
+    a.play().catch(() => {});
+    return;
+  }
+  state.index = i;
+  load();
+  const seek = () => {
+    if (state.current && state.current.id === item.id) a.currentTime = t;
+  };
+  a.addEventListener('loadedmetadata', seek, { once: true });
+}
+
 export function next(auto) {
   if (state.index < state.queue.length - 1) {
     state.index++;

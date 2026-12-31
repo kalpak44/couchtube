@@ -52,10 +52,6 @@ export function thumb(id) {
   return 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
 }
 
-export function backdrop(id) {
-  return 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg';
-}
-
 export function debounce(fn, ms) {
   let t = null;
   return function (...args) {

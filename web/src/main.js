@@ -1,4 +1,4 @@
-import { h, icon } from './dom.js';
+import { h, clear, icon } from './dom.js';
 import { activate, currentFocus, focus, focusFirst, move, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { openAccount } from './account.js';
 import { startCast } from './cast.js';
@@ -9,8 +9,9 @@ import { channelScreen } from './screens/channel.js';
 import { homeScreen } from './screens/home.js';
 import { historyScreen, subscriptionsScreen } from './screens/library.js';
 import { searchScreen } from './screens/search.js';
-import { musicScreen } from './screens/music.js';
+import { musicHomeScreen, musicLibraryScreen, musicSearchScreen } from './screens/music.js';
 import { musicState, onMusic, toggleMusic } from './music.js';
+import { artImg } from './art.js';
 import { openNowPlaying } from './nowplaying.js';
 import { settingsScreen } from './screens/settings.js';
 
@@ -37,17 +38,37 @@ const KEYS = {
   34: 'pagedown',
 };
 
-const TABS = [
-  ['home', 'Home', 'home', homeScreen],
-  ['search', 'Search', 'search', searchScreen],
-  ['music', 'Music', 'music', musicScreen],
-  ['subs', 'Subscriptions', 'subs', subscriptionsScreen],
-  ['history', 'History', 'history', historyScreen],
-  ['settings', 'Settings', 'settings', settingsScreen],
-];
+// The app has two modes, like YouTube and YouTube Music, each with its own menu.
+const MODES = {
+  video: {
+    name: 'CouchTube',
+    mark: 'play',
+    other: 'music',
+    tabs: [
+      ['home', 'Home', 'home', homeScreen],
+      ['search', 'Search', 'search', searchScreen],
+      ['subs', 'Subscriptions', 'subs', subscriptionsScreen],
+      ['history', 'History', 'history', historyScreen],
+      ['settings', 'Settings', 'settings', settingsScreen],
+    ],
+  },
+  music: {
+    name: 'Music',
+    mark: 'music',
+    other: 'video',
+    tabs: [
+      ['music', 'Home', 'home', musicHomeScreen],
+      ['music-search', 'Search', 'search', musicSearchScreen],
+      ['library', 'Library', 'library', musicLibraryScreen],
+      ['settings', 'Settings', 'settings', settingsScreen],
+    ],
+  },
+};
+const MODE_KEY = 'ct.mode';
+let mode = 'video';
 
 const ctx = {
-  play: (queue, index) => play(queue, index),
+  play: (queue, index, opts) => play(queue, index, opts),
   openChannel: (id) => openScreen(channelScreen(ctx, id)),
   open: (screen) => openScreen(screen),
 };
@@ -55,7 +76,7 @@ const ctx = {
 const stack = [];
 let activeTab = null;
 const host = h('main', { class: 'screens' });
-const navItems = {};
+let navItems = {};
 const accountAvatar = h('span', { class: 'nav-avatar' });
 const accountLabel = h('span', { class: 'nav-label' }, 'Sign in');
 // The profile sits at the very bottom of the menu.
@@ -65,7 +86,7 @@ const accountItem = h(
   accountAvatar,
   accountLabel,
 );
-// While music plays, the menu shows it right under Music; OK opens Now Playing.
+// While music plays, the menu shows it in both modes; OK opens Now Playing.
 const nowArt = h('span', { class: 'nav-avatar now-art' });
 const nowLabel = h('span', { class: 'nav-label' });
 const nowItem = h('div', { class: 'nav-item now-item focusable hidden', onActivate: () => openNowPlaying(ctx) }, nowArt, nowLabel);
@@ -76,28 +97,66 @@ onMusic((s) => {
   if (!s.current || s.current.id === nowId) return;
   nowId = s.current.id;
   while (nowArt.firstChild) nowArt.removeChild(nowArt.firstChild);
-  if (s.current.thumb) nowArt.appendChild(h('img', { src: s.current.thumb, alt: '' }));
+  if (s.current.thumb) nowArt.appendChild(artImg(s.current.thumb, 2.25));
   else nowArt.appendChild(icon('music'));
   nowLabel.textContent = s.current.title;
 });
 
+const logoMark = h('span', { class: 'logo-mark' });
+const logoText = h('span', { class: 'logo-text' });
+const switchIcon = h('span', { class: 'nav-avatar switch-icon' });
+const switchLabel = h('span', { class: 'nav-label' });
+const switchItem = h('div', { class: 'nav-item switch-item focusable', onActivate: () => setMode(MODES[mode].other, true) }, switchIcon, switchLabel);
+const tabList = h('div', { class: 'nav-tabs' });
+
 const sidebar = h(
   'nav',
   { class: 'sidebar', dataset: { group: 'sidebar', column: '1' } },
-  h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('play')), h('span', { class: 'logo-text' }, 'CouchTube')),
-  TABS.map(([key, label, iconName]) => {
-    const item = h(
+  h('div', { class: 'logo' }, logoMark, logoText),
+  switchItem,
+  tabList,
+  nowItem,
+  accountItem,
+);
+const shell = h('div', { class: 'app' }, sidebar, host);
+
+function setMode(next, remember) {
+  mode = MODES[next] ? next : 'video';
+  if (remember) {
+    try {
+      localStorage.setItem(MODE_KEY, mode);
+    } catch (e) {
+      // The mode is then only kept while the app is open.
+    }
+  }
+  const m = MODES[mode];
+  document.body.classList.toggle('music-mode', mode === 'music');
+  clear(logoMark).appendChild(icon(m.mark));
+  logoText.textContent = m.name;
+  clear(switchIcon).appendChild(icon(MODES[m.other].mark));
+  switchLabel.textContent = m.other === 'music' ? 'Switch to Music' : 'Switch to YouTube';
+  clear(tabList);
+  navItems = {};
+  m.tabs.forEach(([key, label, iconName]) => {
+    navItems[key] = h(
       'div',
       { class: 'nav-item focusable', onActivate: () => showTab(key, true) },
       icon(iconName),
       h('span', { class: 'nav-label' }, label),
     );
-    navItems[key] = item;
-    return key === 'music' ? [item, nowItem] : item;
-  }),
-  accountItem,
-);
-const shell = h('div', { class: 'app' }, sidebar, host);
+    tabList.appendChild(navItems[key]);
+  });
+  showTab(m.tabs[0][0], false, true);
+}
+
+function savedMode() {
+  if (location.hash === '#/music') return 'music';
+  try {
+    return localStorage.getItem(MODE_KEY) || 'video';
+  } catch (e) {
+    return 'video';
+  }
+}
 
 function renderAccount() {
   const a = getAccount();
@@ -112,7 +171,7 @@ function renderAccount() {
 // Signing in or out changes what Home shows, so it is rebuilt.
 window.addEventListener('ct:account', () => {
   renderAccount();
-  if (activeTab === 'home') showTab('home');
+  if (['home', 'music', 'library'].indexOf(activeTab) >= 0) showTab(activeTab, false, true);
 });
 
 function enter(screen) {
@@ -122,8 +181,8 @@ function enter(screen) {
   else focusFirst(screen.el);
 }
 
-function showTab(key, fromNav) {
-  if (key === activeTab && stack.length === 1) {
+function showTab(key, fromNav, rebuild) {
+  if (!rebuild && key === activeTab && stack.length === 1) {
     if (fromNav) enterTop();
     return;
   }
@@ -135,7 +194,7 @@ function showTab(key, fromNav) {
   activeTab = key;
   Object.keys(navItems).forEach((k) => navItems[k].classList.toggle('active', k === key));
   sidebar.__last = navItems[key];
-  const screen = TABS.filter((t) => t[0] === key)[0][3](ctx);
+  const screen = MODES[mode].tabs.filter((t) => t[0] === key)[0][3](ctx);
   stack.push(screen);
   enter(screen);
 }
@@ -187,7 +246,7 @@ function back() {
   }
   if (popScreen()) return;
   // As in YouTube's TV app, Back on a tab opens the menu on that tab.
-  focus(navItems[activeTab] || navItems.home);
+  focus(navItems[activeTab]);
 }
 
 function confirmExit() {
@@ -301,7 +360,7 @@ async function start() {
   setPlayerHooks({ openChannel: ctx.openChannel });
   await loadState();
   renderAccount();
-  showTab('home');
+  setMode(savedMode());
   startCast();
   openDeepLink();
 }

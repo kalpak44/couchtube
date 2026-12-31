@@ -5,14 +5,19 @@ import { pauseMusic } from './music.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
+import { artImg, videoArt } from './art.js';
 import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, canPlay, profileOf } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
 import { DashEngine } from './dash.js';
-import { fmtAge, fmtDuration, fmtViews, thumb } from './util.js';
+import { fmtAge, fmtDuration, fmtViews } from './util.js';
 
 const SB_LABELS = {};
 SB_CATEGORIES.forEach(([key, label]) => (SB_LABELS[key] = label));
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+// The TV always starts at the best quality, whatever the phone and desktop app
+// is set to; 8K is left to screens that can show it.
+const MAX_HEIGHT = screen.width * (window.devicePixelRatio || 1) >= 7680 ? 0 : 2160;
 
 let hooks = { openChannel: null };
 let active = null;
@@ -139,6 +144,8 @@ class Player {
     this.speedBtn = btn(icon('speed'), '1x', () => this.speedMenu());
     this.ccBtn = btn(icon('cc'), 'Off', () => this.captionMenu());
     this.sbBtn = btn(icon('shield'), 'Skip on', () => this.toggleSb());
+    // Opened from Now Playing, the player can hand the song back to it.
+    this.songBtn = this.opts.onSong ? btn(icon('music'), 'Song', () => this.toSong()) : null;
     this.channelBtn = btn(icon('person'), 'Channel', () => this.openChannel());
     this.subBtn = btn(icon('plus'), 'Subscribe', () => this.toggleSubscribe());
 
@@ -164,6 +171,7 @@ class Player {
           { class: 'osd-buttons', dataset: { group: 'buttons' } },
           this.playBtn,
           this.nextBtn,
+          this.songBtn,
           h('div', { class: 'pbtn-gap' }),
           this.qualityBtn,
           this.audioBtn,
@@ -261,8 +269,8 @@ class Player {
     // A video played the TV way comes as DASH; the rest as HLS.
     const Engine = info.dash ? DashEngine : Hls;
     const url = info.dash
-      ? '/api/dash/' + info.id + '/manifest.mpd?codec=' + this.codec + '&max=' + (s.maxHeight || 0)
-      : '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref());
+      ? '/api/dash/' + info.id + '/manifest.mpd?codec=' + this.codec + '&max=' + MAX_HEIGHT
+      : '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + MAX_HEIGHT + '&audio=' + encodeURIComponent(this.audioPref());
 
     if ((info.dash || info.hls) && Engine.isSupported()) {
       const hls = (this.hls = new Engine({
@@ -277,7 +285,7 @@ class Player {
       hls.on(Hls.Events.ERROR, (_, d) => this.onHlsError(d));
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
         const l = hls.levels[d.level];
-        this.report('switched', l && l.height, 'auto=' + hls.autoLevelEnabled);
+        this.log('switched', l && l.height, 'auto=' + hls.autoLevelEnabled);
         this.syncQuality();
       });
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.applyAudioPreference());
@@ -286,12 +294,12 @@ class Player {
         this.reports = 0;
         // The server answers with the best format the video has, not always the one asked for.
         this.codec = profileOf(hls.levels.length && hls.levels[0].videoCodec) || this.codec;
-        this.report('levels', hls.levels.map((l) => l.height + ':' + l.codecSet).join(' '), 'quality=' + s.quality, 'codec=' + this.codec, navigator.userAgent);
+        this.log('levels', hls.levels.map((l) => l.height + ':' + l.codecSet).join(' '), 'codec=' + this.codec, navigator.userAgent);
         if (this.wantLevel) {
           const i = this.levelIndex(this.wantLevel.height, this.wantLevel.fps);
           if (i >= 0) hls.currentLevel = i;
-        } else if (s.quality !== 'auto') {
-          // Best supported: the top level of the chosen format, held rather
+        } else {
+          // The top level of the chosen format, held rather
           // than left to the bandwidth estimate.
           const i = this.bestLevel();
           if (i >= 0) hls.currentLevel = i;
@@ -302,7 +310,7 @@ class Player {
       hls.loadSource(url);
       hls.attachMedia(v);
     } else if (info.hls && v.canPlayType('application/vnd.apple.mpegurl')) {
-      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(this.audioPref()), start);
+      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + MAX_HEIGHT + '&audio=' + encodeURIComponent(this.audioPref()), start);
     } else if (info.progressive) {
       this.nativeSource('/api/stream/' + info.id, start);
     } else {
@@ -347,9 +355,9 @@ class Player {
     }
   }
 
-  // report sends what the TV's player did to the server log, a few lines per
+  // log sends what the TV's player did to the server log, a few lines per
   // video, since the TV browser's console cannot be reached.
-  report(...parts) {
+  log(...parts) {
     this.reports = (this.reports || 0) + 1;
     if (this.reports > 20) return;
     fetch('/api/log', { method: 'POST', body: [this.info && this.info.id].concat(parts).join(' | ') }).catch(() => {});
@@ -357,7 +365,7 @@ class Player {
 
   onHlsError(d) {
     const level = this.hls && this.hls.levels[d.level != null ? d.level : this.hls.loadLevel];
-    this.report(d.fatal ? 'FATAL' : 'error', d.type, d.details, d.error && d.error.message, level && level.height + ' ' + level.codecSet, 'auto=' + (this.hls && this.hls.autoLevelEnabled));
+    this.log(d.fatal ? 'FATAL' : 'error', d.type, d.details, d.error && d.error.message, level && level.height + ' ' + level.codecSet, 'auto=' + (this.hls && this.hls.autoLevelEnabled));
     if (!d.fatal) return;
     if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
       // Stream URLs expire after a few hours; fetch fresh ones once.
@@ -980,6 +988,13 @@ class Player {
     }
   }
 
+  toSong() {
+    const item = this.item;
+    const t = this.video.currentTime;
+    this.close();
+    this.opts.onSong(item, t);
+  }
+
   openChannel() {
     const id = this.item && this.item.channelId;
     if (!id) return;
@@ -992,7 +1007,8 @@ class Player {
   jump(i) {
     this.saveProgress(true);
     this.index = i;
-    this.load(this.queue[i]);
+    // Songs start from the top rather than where they were left.
+    this.load(this.queue[i], this.opts.onSong ? 0 : undefined);
   }
 
   async nextItem() {
@@ -1031,6 +1047,7 @@ class Player {
       this.lastSaved = -1;
       this.saveProgress(true);
     }
+    if (this.opts.onSong && this.index < this.queue.length - 1) return this.jump(this.index + 1);
     if (!getSettings().autoplay) {
       this.showOsd(this.playBtn);
       return;
@@ -1053,7 +1070,7 @@ class Player {
       h(
         'div',
         { class: 'upnext-card' },
-        h('img', { src: thumb(next.id), alt: '' }),
+        artImg(videoArt(next.id), 20),
         h(
           'div',
           { class: 'upnext-info' },

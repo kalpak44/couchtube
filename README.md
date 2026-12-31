@@ -10,9 +10,13 @@ guess, and the device remembers it.
 - A player built for the D-pad: Down brings up the controls on the progress
   bar, scrubbing shows a frame preview, and OK jumps there; chapters, quality,
   audio track, speed and captions menus, resume, an up-next queue and autoplay
-- Up to 4K, and HDR10 on TVs that decode VP9 Profile 2
+- Up to 4K, and HDR10 on TVs that decode VP9 Profile 2. The TV app always starts
+  at the best quality and lowers it only while a video keeps buffering
 - Dubbed audio tracks, with a preferred language in Settings
 - SponsorBlock: segments are skipped or marked on the seek bar, per category
+- Two modes on the TV, YouTube and Music, switched at the top of the menu; the TV
+  remembers the last one, and `#/music` opens Music directly. A song switches to
+  its video and back at the same second
 - Music, like YouTube Music: its home shelves, search, albums, artists and
   playlists, audio-only playback that continues while you browse, a queue that
   runs on as a radio, shuffle and repeat, and lock-screen controls on phones.

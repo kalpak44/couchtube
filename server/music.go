@@ -257,6 +257,9 @@ func fromPanelVideo(r map[string]any) *MusicItem {
 		return nil
 	}
 	it := &MusicItem{Type: "song", ID: id, Title: textOf(r["title"]), Thumb: bigThumb(r)}
+	if mvt, ok := find(r, "musicVideoType").(string); ok && mvt != "MUSIC_VIDEO_TYPE_ATV" {
+		it.Type = "video"
+	}
 	it.Duration = parseClock(textOf(r["lengthText"]))
 	fillCredits(it, runs(r["longBylineText"]))
 	it.Subtitle = textOf(r["shortBylineText"])

@@ -151,11 +151,14 @@ function ensureVisible(el) {
   }
   const scroller = el.closest('.scroller');
   if (scroller) {
-    const target = el.closest('.row') || el;
     const sr = scroller.getBoundingClientRect();
+    const margin = sr.height * 0.12;
+    // A row taller than the screen, like a long song list, would be scrolled to
+    // its bottom and hide the focused item, so only the item is kept in view.
+    const row = el.closest('.row');
+    const target = row && row.getBoundingClientRect().height <= sr.height - 2 * margin ? row : el;
     const tr = target.getBoundingClientRect();
     const top = tr.top - sr.top + scroller.scrollTop;
-    const margin = sr.height * 0.12;
     let y = scroller.scrollTop;
     if (scroller.dataset.scroll === 'row') {
       y = top - margin * 0.25;

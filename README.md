@@ -10,12 +10,13 @@ guess, and the device remembers it.
 - A player built for the D-pad: Down brings up the controls on the progress
   bar, scrubbing shows a frame preview, and OK jumps there; chapters, quality,
   audio track, speed and captions menus, resume, an up-next queue and autoplay
-- Up to 4K, and HDR10 on TVs that decode VP9 Profile 2. The TV app always starts
-  at the best quality and lowers it only while a video keeps buffering
+- Up to 4K, and HDR10 on TVs that decode VP9 Profile 2. Videos always start
+  at the best quality, on phones the best their screen can show, and step down
+  only while they keep buffering
 - Dubbed audio tracks, with a preferred language in Settings
 - SponsorBlock: segments are skipped or marked on the seek bar, per category
-- Two modes on the TV, YouTube and Music, switched at the top of the menu; the TV
-  remembers the last one, and `#/music` opens Music directly. A song switches to
+- Two modes, YouTube and Music, switched at the top of the menu or page; each device
+  remembers its last one, and `#/music` opens Music directly. A song switches to
   its video and back at the same second
 - Music, like YouTube Music: its home shelves, search, albums, artists and
   playlists, audio-only playback that continues while you browse, a queue that
@@ -66,7 +67,9 @@ releases within weeks.
 docker run -d --name couchtube -p 8092:8080 -v couchtube:/data ghcr.io/kalpak44/couchtube:latest
 ```
 
-Then open `http://<host>:8092` on the TV.
+Then open `http://<host>:8092` on the TV, go to **Settings → YouTube account → Sign in**
+and approve the code at google.com/device on your phone. Signed in, most videos play
+straight away, at every quality and audio language YouTube has.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -77,28 +80,22 @@ Then open `http://<host>:8092` on the TV.
 
 `#/watch/<video id>` and `#/channel/<id or @handle>` open a video or channel directly.
 
-### "Sign in to confirm you're not a bot"
+### Optional: playback cookies
 
-YouTube asks this of server IPs it distrusts, and yt-dlp then needs a signed-in browser
-session, uploaded as a `cookies.txt`:
+Some videos, often music and label uploads, still answer "Sign in to confirm you're
+not a bot": YouTube scrambles their streams for the TV sign-in, so they go through
+yt-dlp, which needs a signed-in browser session as a `cookies.txt`.
 
-1. Install [Get cookies.txt LOCALLY](https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY)
-   from the Chrome Web Store. It is open source and keeps the cookies on your machine.
-   Avoid the older extension called just "Get cookies.txt", which was pulled for
-   stealing cookies.
-2. Allow it in Incognito: open `chrome://extensions`, then the extension's **Details**,
-   and turn on **Allow in Incognito**.
-3. Open an Incognito window (⇧⌘N, or Ctrl+Shift+N) and sign in at youtube.com. Play any
-   video for a second so the session is fully set up.
-4. Click the extension's icon, keep the format as **Netscape**, and click **Export**. It
-   saves a file like `www.youtube.com_cookies.txt`.
-5. Close the Incognito window. Browsing on in it makes YouTube rotate the session, and
-   the exported cookies stop working.
-6. Open CouchTube on a phone or computer, go to **Settings → Playback cookies**, click
-   **Upload** and pick that file.
+1. In Chrome, install [Get cookies.txt LOCALLY](https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY)
+   (not the older "Get cookies.txt", pulled for stealing cookies) and allow it in
+   Incognito under `chrome://extensions` → **Details**.
+2. In an Incognito window, sign in at youtube.com, export the cookies as **Netscape**,
+   and close the window: browsing on in it rotates the session.
+3. On a phone or computer, upload the file under **Settings → Playback cookies**.
 
-yt-dlp keeps the session fresh from then on. A throwaway Google account is safer than
-your main one, since YouTube can flag accounts used this way.
+YouTube signs such sessions out after anything from hours to weeks; Settings then
+says so, and a new export fixes it. A throwaway Google account is safer than your
+main one.
 
 ## Develop
 

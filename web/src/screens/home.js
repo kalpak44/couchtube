@@ -22,7 +22,7 @@ function loadRow(def) {
   if (def.type === 'subs') {
     return (signedIn ? api.accountFeed('subscriptions').then((res) => res.items) : api.feed()).then((items) => items.slice(0, 30));
   }
-  return api.search(def.q).then((res) => res.items);
+  return api.search(def.q, 0, false, def.lang).then((res) => res.items);
 }
 
 export function homeScreen(ctx) {

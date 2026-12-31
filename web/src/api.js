@@ -13,8 +13,8 @@ async function req(method, path, body) {
 }
 
 export const api = {
-  search: (q, page = 0, record = false) =>
-    req('GET', '/api/search?q=' + enc(q) + '&page=' + page + (record ? '&record=1' : '')),
+  search: (q, page = 0, record = false, lang = '') =>
+    req('GET', '/api/search?q=' + enc(q) + '&page=' + page + (record ? '&record=1' : '') + (lang ? '&lang=' + lang : '')),
   suggest: (q) => req('GET', '/api/suggest?q=' + enc(q)),
   channel: (id, tab = 'videos', page = 0) =>
     req('GET', '/api/channel/' + enc(id) + '?tab=' + tab + '&page=' + page),

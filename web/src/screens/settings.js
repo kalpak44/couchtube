@@ -1,8 +1,8 @@
 import { api } from '../api.js';
 import { h, clear, icon } from '../dom.js';
 import { openAccount } from '../account.js';
-import { focus } from '../nav.js';
-import { SB_CATEGORIES, getAccount, getSettings, setSetting } from '../state.js';
+import { focus, popLayer, pushLayer } from '../nav.js';
+import { ROW_LANGS, SB_CATEGORIES, getAccount, getSettings, rowLangName, setSetting } from '../state.js';
 import { openMenu, toast } from '../ui.js';
 import { support } from '../player.js';
 
@@ -65,9 +65,102 @@ export function settingsScreen() {
       });
   }
 
-  // editing is the Home row whose name and search the two fields below change,
-  // or null while they add a new row.
-  let editing = null;
+  // openRowEditor edits Home row i in a side panel, or adds one when i is null.
+  function openRowEditor(i) {
+    const rows = getSettings().homeRows;
+    const row = i == null ? { type: 'search', title: '', q: '', lang: '' } : rows[i];
+    let lang = row.lang || '';
+    const field = (label, value, placeholder) => {
+      const input = h('input', {
+        class: 'setting-input editor-input focusable',
+        type: 'text',
+        value,
+        placeholder,
+        // OK opens the keyboard, and OK again moves on to the next field.
+        onActivate: () => {
+          if (document.activeElement !== input) return input.focus();
+          input.blur();
+          const all = [...list.querySelectorAll('.focusable')];
+          focus(all[all.indexOf(input) + 1] || input);
+        },
+      });
+      return [h('div', { class: 'editor-label' }, label), input];
+    };
+    const [nameLabel, name] = field('Name', row.title, 'Shown above the row');
+    const [qLabel, q] = field('Search', row.q || '', 'What the row searches for');
+    const langValue = h('small', null, rowLangName(lang));
+    const langItem = h(
+      'div',
+      {
+        class: 'menu-item focusable',
+        onActivate: () =>
+          openMenu({
+            title: 'Language',
+            subtitle: 'Only videos titled in this language',
+            options: ROW_LANGS.map(([value, label]) => ({ value, label })),
+            current: lang,
+            onSelect: (v) => {
+              lang = v;
+              langValue.textContent = rowLangName(v);
+              focus(langItem);
+            },
+          }),
+      },
+      h('span', { class: 'menu-label' }, 'Language', langValue),
+    );
+    const item = (label, fn, cls) => h('div', { class: 'menu-item focusable' + (cls ? ' ' + cls : ''), onActivate: fn }, h('span', { class: 'menu-label' }, label));
+    const list = h('div', { class: 'menu-list scroller' });
+    const isSearch = row.type === 'search';
+    [nameLabel, name].forEach((e) => list.appendChild(e));
+    if (isSearch) [qLabel, q, langItem].forEach((e) => list.appendChild(e));
+    list.appendChild(item(i == null ? 'Add row' : 'Save', save, 'primary'));
+    if (i != null) {
+      list.appendChild(h('div', { class: 'menu-sep' }));
+      list.appendChild(item('Move up', () => move(-1)));
+      list.appendChild(item('Move down', () => move(1)));
+      list.appendChild(item('Remove', () => move(0)));
+    }
+    const el = h('div', { class: 'menu-backdrop' }, h('div', { class: 'menu' }, h('div', { class: 'menu-title' }, i == null ? 'New row' : row.title), list));
+    const layer = { el, onBack: () => (close(), true) };
+    document.body.appendChild(el);
+    pushLayer(layer);
+    focus(name);
+
+    function close() {
+      popLayer(layer);
+      el.remove();
+    }
+    function save() {
+      const query = q.value.trim();
+      if (isSearch && !query) {
+        toast('Enter what the row searches for');
+        return focus(q);
+      }
+      const next = Object.assign({}, row, { title: name.value.trim() || query.charAt(0).toUpperCase() + query.slice(1) || row.title });
+      if (isSearch) {
+        next.q = query;
+        if (lang) next.lang = lang;
+        else delete next.lang;
+      }
+      const all = getSettings().homeRows.slice();
+      if (i == null) all.push(next);
+      else all[i] = next;
+      setSetting('homeRows', all);
+      close();
+      toast((i == null ? 'Added “' : 'Saved “') + next.title + '”');
+      render('row.' + (i == null ? all.length - 1 : i));
+    }
+    // move shifts the row by dir, or removes it when dir is 0.
+    function move(dir) {
+      const all = getSettings().homeRows.slice();
+      const [it] = all.splice(i, 1);
+      const at = Math.max(0, Math.min(all.length, i + dir));
+      if (dir) all.splice(at, 0, it);
+      setSetting('homeRows', all);
+      close();
+      render('row.' + (dir ? at : Math.max(0, i - 1)));
+    }
+  }
 
   function render(focusKey) {
     const s = getSettings();
@@ -162,86 +255,10 @@ export function settingsScreen() {
 
     list.appendChild(h('h2', { class: 'section-title' }, 'Home rows'));
     s.homeRows.forEach((r, i) => {
-      const key = 'row.' + i;
-      add(
-        key,
-        rowEl(r.title, r.type === 'search' ? r.q : r.type === 'subs' ? 'Subscriptions' : 'History', () =>
-          openMenu({
-            title: r.title,
-            options: [
-              { value: 'edit', label: r.type === 'search' ? 'Edit name and search' : 'Rename' },
-              { value: 'up', label: 'Move up' },
-              { value: 'down', label: 'Move down' },
-              { value: 'remove', label: 'Remove' },
-            ],
-            onSelect: (v) => {
-              if (v === 'edit') {
-                editing = i;
-                render('add-name');
-                return;
-              }
-              const rows = getSettings().homeRows.slice();
-              const [item] = rows.splice(i, 1);
-              let at = i;
-              if (v === 'up') at = Math.max(0, i - 1);
-              if (v === 'down') at = Math.min(rows.length, i + 1);
-              if (v !== 'remove') rows.splice(at, 0, item);
-              setSetting('homeRows', rows);
-              render('row.' + (v === 'remove' ? Math.max(0, i - 1) : at));
-            },
-          }),
-        ),
-      );
+      const sub = r.type === 'search' ? r.q + (r.lang ? ' · ' + rowLangName(r.lang) : '') : r.type === 'subs' ? 'Subscriptions' : 'History';
+      add('row.' + i, rowEl(r.title, sub, () => openRowEditor(i)));
     });
-    // A new row takes a name first, then the search that fills it; Edit fills the
-    // same fields with a row's own.
-    const edited = editing != null ? getSettings().homeRows[editing] : null;
-    const nameInput = h('input', {
-      class: 'setting-input focusable',
-      type: 'text',
-      value: edited ? edited.title : '',
-      placeholder: edited ? 'Row name, then press OK' : 'New row: its name, then press OK',
-      onActivate: () => {
-        if (document.activeElement !== nameInput) return nameInput.focus();
-        nameInput.blur();
-        if (edited && edited.type !== 'search') return saveEdit('');
-        focus(input);
-        input.focus();
-      },
-    });
-    const input = h('input', {
-      class: 'setting-input focusable' + (edited && edited.type !== 'search' ? ' hidden' : ''),
-      type: 'text',
-      value: edited ? edited.q || '' : '',
-      placeholder: edited ? 'Its search, then press OK to save' : 'Its search, then press OK to add the row',
-      onActivate: () => {
-        if (document.activeElement !== input) return input.focus();
-        const q = input.value.trim();
-        if (!q) return;
-        input.blur();
-        if (edited) return saveEdit(q);
-        const title = nameInput.value.trim() || q.charAt(0).toUpperCase() + q.slice(1);
-        const rows = getSettings().homeRows.concat([{ type: 'search', title, q }]);
-        setSetting('homeRows', rows);
-        toast('Added “' + title + '” to Home');
-        render('add-name');
-      },
-    });
-    function saveEdit(q) {
-      const rows = getSettings().homeRows.slice();
-      const row = Object.assign({}, rows[editing]);
-      row.title = nameInput.value.trim() || row.title;
-      if (row.type === 'search') row.q = q;
-      rows[editing] = row;
-      const key = 'row.' + editing;
-      editing = null;
-      setSetting('homeRows', rows);
-      toast('Saved “' + row.title + '”');
-      render(key);
-    }
-    if (edited) list.appendChild(h('div', { class: 'section-note' }, 'Editing “' + edited.title + '”'));
-    add('add-name', nameInput);
-    add('add', input);
+    add('add-row', rowEl('Add row', '', () => openRowEditor(null), 'A row of search results on Home'));
     if (refocus) focus(refocus);
   }
 

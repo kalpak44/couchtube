@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
 import { support } from '../../../web/src/media.js';
-import { SB_CATEGORIES, getAccount, getSettings, refreshAccount, setSetting } from '../../../web/src/state.js';
+import { ROW_LANGS, SB_CATEGORIES, getAccount, getSettings, refreshAccount, rowLangName, setSetting } from '../../../web/src/state.js';
 import { Avatar } from '../components.jsx';
 import { toast } from '../lib.js';
 
@@ -60,6 +60,7 @@ export function SettingsPage({ onSignIn }) {
   const [newName, setNewName] = useState('');
   // editing is the Home row the form changes, or null while it adds one.
   const [editing, setEditing] = useState(null);
+  const [newLang, setNewLang] = useState('');
   const s = getSettings();
   const a = getAccount();
   const set = (k, v) => {
@@ -229,7 +230,7 @@ export function SettingsPage({ onSignIn }) {
         <div class="setting" key={r.title + i}>
           <span class="setting-text">
             <span>{r.title}</span>
-            <small>{r.type === 'search' ? r.q : r.type === 'subs' ? 'Subscriptions' : 'History'}</small>
+            <small>{r.type === 'search' ? r.q + (r.lang ? ' · ' + rowLangName(r.lang) : '') : r.type === 'subs' ? 'Subscriptions' : 'History'}</small>
           </span>
           <span class="row-buttons">
             <button
@@ -260,6 +261,7 @@ export function SettingsPage({ onSignIn }) {
                 setEditing(i);
                 setNewName(r.title);
                 setNewRow(r.q || '');
+                setNewLang(r.lang || '');
               }}
             >
               Edit
@@ -285,7 +287,7 @@ export function SettingsPage({ onSignIn }) {
           if (row) {
             if (row.type === 'search' && !q) return;
             const rows = s.homeRows.slice();
-            rows[editing] = Object.assign({}, row, { title: newName.trim() || row.title }, row.type === 'search' ? { q } : {});
+            rows[editing] = Object.assign({}, row, { title: newName.trim() || row.title }, row.type === 'search' ? { q, lang: newLang || undefined } : {});
             set('homeRows', rows);
             setEditing(null);
             setNewRow('');
@@ -295,7 +297,8 @@ export function SettingsPage({ onSignIn }) {
           }
           if (!q) return;
           const title = newName.trim() || q.charAt(0).toUpperCase() + q.slice(1);
-          set('homeRows', s.homeRows.concat([{ type: 'search', title, q }]));
+          set('homeRows', s.homeRows.concat([Object.assign({ type: 'search', title, q }, newLang ? { lang: newLang } : {})]));
+          setNewLang('');
           setNewRow('');
           setNewName('');
           toast('Added “' + title + '” to Home');
@@ -304,6 +307,15 @@ export function SettingsPage({ onSignIn }) {
         <input class="text-input" placeholder="Row name" value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
         {!(editing != null && s.homeRows[editing] && s.homeRows[editing].type !== 'search') && (
           <input class="text-input" placeholder="Search" value={newRow} onInput={(e) => setNewRow(e.currentTarget.value)} />
+        )}
+        {!(editing != null && s.homeRows[editing] && s.homeRows[editing].type !== 'search') && (
+          <select value={newLang} onChange={(e) => setNewLang(e.currentTarget.value)} title="Only videos titled in this language">
+            {ROW_LANGS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
         )}
         <button class="btn primary" type="submit">
           {editing != null ? 'Save' : 'Add'}
@@ -316,6 +328,7 @@ export function SettingsPage({ onSignIn }) {
               setEditing(null);
               setNewRow('');
               setNewName('');
+              setNewLang('');
             }}
           >
             Cancel

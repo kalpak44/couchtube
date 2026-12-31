@@ -23,7 +23,7 @@ function loadRow(def) {
   if (def.type === 'subs') {
     return (signedIn ? api.accountFeed('subscriptions').then((r) => r.items) : api.feed()).then((items) => items.slice(0, 30));
   }
-  return api.search(def.q).then((r) => r.items);
+  return api.search(def.q, 0, false, def.lang).then((r) => r.items);
 }
 
 function Row({ def }) {

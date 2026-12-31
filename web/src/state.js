@@ -12,6 +12,33 @@ export const SB_CATEGORIES = [
   ['poi_highlight', 'Highlight'],
 ];
 
+// ROW_LANGS limits a Home row's search to one language; the server keeps the
+// titles written in it.
+export const ROW_LANGS = [
+  ['', 'Any language'],
+  ['ru', 'Russian'],
+  ['uk', 'Ukrainian'],
+  ['bg', 'Bulgarian'],
+  ['en', 'English'],
+  ['de', 'German'],
+  ['es', 'Spanish'],
+  ['fr', 'French'],
+  ['it', 'Italian'],
+  ['pt', 'Portuguese'],
+  ['pl', 'Polish'],
+  ['tr', 'Turkish'],
+  ['ja', 'Japanese'],
+  ['ko', 'Korean'],
+  ['zh', 'Chinese'],
+  ['ar', 'Arabic'],
+  ['hi', 'Hindi'],
+];
+
+export function rowLangName(lang) {
+  const l = ROW_LANGS.filter((x) => x[0] === (lang || ''))[0];
+  return l ? l[1] : lang;
+}
+
 export const DEFAULTS = {
   quality: 'best',
   maxHeight: 0,

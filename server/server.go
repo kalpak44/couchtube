@@ -179,14 +179,24 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := page(r)
-	start, end := p*pageSize+1, (p+1)*pageSize
+	lang := r.URL.Query().Get("lang")
+	if _, ok := titleScripts[lang]; lang != "" && !ok {
+		httpError(w, http.StatusBadRequest, errors.New("unknown language"))
+		return
+	}
+	// The language filter drops results, so a filtered page asks for twice as many.
+	n := pageSize
+	if lang != "" {
+		n *= 2
+	}
+	start, end := p*n+1, (p+1)*n
 	prefix := "ytsearch"
 	if r.URL.Query().Get("sort") == "date" {
 		prefix = "ytsearchdate"
 	}
-	key := fmt.Sprintf("%s:%d:%s", prefix, p, q)
+	key := fmt.Sprintf("%s:%d:%s:%s", prefix, p, lang, q)
 	list, err := s.lists.get(key, fixed[*flatPlaylist](15*time.Minute), func() (*flatPlaylist, error) {
-		return s.yt.flat(fmt.Sprintf("%s%d:%s", prefix, end, q), start, end)
+		return s.yt.flatLang(fmt.Sprintf("%s%d:%s", prefix, end, q), start, end, lang)
 	})
 	if err != nil {
 		ytFail(w, err)
@@ -195,8 +205,8 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("record") == "1" && p == 0 {
 		_ = s.store.addSearch(q)
 	}
-	items := list.items("", "")
-	writeJSON(w, map[string]any{"items": items, "more": len(list.Entries) >= pageSize})
+	items := filterLanguage(list.items("", ""), lang)
+	writeJSON(w, map[string]any{"items": items, "more": len(list.Entries) >= n})
 }
 
 func (s *server) handleSuggest(w http.ResponseWriter, r *http.Request) {

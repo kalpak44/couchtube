@@ -115,6 +115,12 @@ type ytError struct{ msg string }
 func (e *ytError) Error() string { return e.msg }
 
 func (y *ytdlp) run(args ...string) ([]byte, error) {
+	return y.runWith(nil, args...)
+}
+
+// runWith passes ytArgs as YouTube extractor arguments, joined with the ones
+// the cookies need: a second --extractor-args for youtube would replace the first.
+func (y *ytdlp) runWith(ytArgs []string, args ...string) ([]byte, error) {
 	y.sem <- struct{}{}
 	defer func() { <-y.sem }()
 
@@ -130,8 +136,11 @@ func (y *ytdlp) run(args ...string) ([]byte, error) {
 	if jar != "" {
 		// Signed in, yt-dlp skips the clients that serve HLS; web_safari is the one
 		// that takes cookies and still returns a master playlist.
-		full = append(full, "--cookies", jar,
-			"--extractor-args", "youtube:player_client=default,web_safari")
+		full = append(full, "--cookies", jar)
+		ytArgs = append([]string{"player_client=default,web_safari"}, ytArgs...)
+	}
+	if len(ytArgs) > 0 {
+		full = append(full, "--extractor-args", "youtube:"+strings.Join(ytArgs, ";"))
 	}
 	cmd := exec.CommandContext(ctx, y.bin, append(full, args...)...)
 	var stderr bytes.Buffer
@@ -249,7 +258,17 @@ type flatPlaylist struct {
 }
 
 func (y *ytdlp) flat(url string, start, end int) (*flatPlaylist, error) {
-	out, err := y.run("--flat-playlist", "-I", fmt.Sprintf("%d:%d", start, end), url)
+	return y.flatLang(url, start, end, "")
+}
+
+// flatLang asks YouTube in lang, which ranks results in that language higher
+// and titles them in it.
+func (y *ytdlp) flatLang(url string, start, end int, lang string) (*flatPlaylist, error) {
+	var ytArgs []string
+	if lang != "" {
+		ytArgs = []string{"lang=" + lang}
+	}
+	out, err := y.runWith(ytArgs, "--flat-playlist", "-I", fmt.Sprintf("%d:%d", start, end), url)
 	if err != nil {
 		return nil, err
 	}

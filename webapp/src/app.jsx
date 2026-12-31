@@ -2,21 +2,36 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../web/src/api.js';
 import { getAccount } from '../../web/src/state.js';
 import { Avatar, Icon, SignIn } from './components.jsx';
-import { navigate, useEvent, useRoute } from './lib.js';
+import { navigate, saveMode, savedMode, useEvent, useRoute } from './lib.js';
 import { ChannelPage, HistoryPage, HomePage, SearchPage, SubsPage } from './pages/browse.jsx';
 import { SettingsPage } from './pages/settings.jsx';
 import { WatchPage } from './pages/watch.jsx';
-import { CollectionPage, MIcon, MiniPlayer, MusicPage, NowPlayingPage } from './pages/music.jsx';
+import { CollectionPage, MIcon, MiniPlayer, MusicLibraryPage, MusicPage, NowPlayingPage } from './pages/music.jsx';
 
-const NAV = [
-  ['/', 'Home', 'home'],
-  ['/music', 'Music', 'music'],
-  ['/subs', 'Subscriptions', 'subs'],
-  ['/history', 'History', 'history'],
-  ['/settings', 'Settings', 'settings'],
-];
+// Two modes, like YouTube and YouTube Music, each with its own menu.
+const NAV = {
+  video: [
+    ['/', 'Home', 'home'],
+    ['/subs', 'Subscriptions', 'subs'],
+    ['/history', 'History', 'history'],
+    ['/settings', 'Settings', 'settings'],
+  ],
+  music: [
+    ['/music', 'Home', 'home'],
+    ['/music/library', 'Library', 'library'],
+    ['/settings', 'Settings', 'settings'],
+  ],
+};
 
-function SearchBox({ initial }) {
+// modeOf follows the page; Settings belongs to both and keeps the current one.
+function modeOf(first) {
+  if (first === 'settings') return savedMode();
+  const mode = first === 'music' ? 'music' : 'video';
+  saveMode(mode);
+  return mode;
+}
+
+function SearchBox({ initial, music }) {
   const [q, setQ] = useState(initial || '');
   const [suggest, setSuggest] = useState([]);
   const [open, setOpen] = useState(false);
@@ -27,7 +42,7 @@ function SearchBox({ initial }) {
     if (!v) return;
     setOpen(false);
     document.activeElement && document.activeElement.blur();
-    navigate('/search?q=' + encodeURIComponent(v));
+    navigate((music ? '/music?q=' : '/search?q=') + encodeURIComponent(v));
   };
   return (
     <form
@@ -39,7 +54,7 @@ function SearchBox({ initial }) {
     >
       <input
         type="search"
-        placeholder="Search"
+        placeholder={music ? 'Search songs, albums and artists' : 'Search'}
         value={q}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -74,13 +89,19 @@ export function App() {
   useEvent('ct:subs');
   const a = getAccount();
   const [first, second] = route.parts;
-  const active = '/' + (first || '');
+  // Watching a song's video is still Music.
+  const mode = modeOf(first === 'watch' && route.params.song ? 'music' : first);
+  const active = '/' + (first || '') + (first === 'music' && second === 'library' ? '/library' : '');
+  useEffect(() => {
+    document.documentElement.classList.toggle('music-mode', mode === 'music');
+  }, [mode]);
 
   let page;
   if (first === 'watch' && second) page = <WatchPage id={second} params={route.params} />;
   else if (first === 'channel' && second) page = <ChannelPage id={second} />;
   else if (first === 'music' && second === 'now') page = <NowPlayingPage />;
   else if (first === 'music' && second === 'b' && route.parts[2]) page = <CollectionPage id={route.parts[2]} />;
+  else if (first === 'music' && second === 'library') page = <MusicLibraryPage onSignIn={() => setSignIn(true)} />;
   else if (first === 'music') page = <MusicPage q={route.params.q || ''} />;
   else if (first === 'search') page = <SearchPage q={route.params.q || ''} />;
   else if (first === 'subs') page = <SubsPage tab={route.params.tab} />;
@@ -91,13 +112,23 @@ export function App() {
   return (
     <div class={'app' + (first === 'watch' ? ' watching' : '') + (first === 'music' && second === 'now' ? ' now-playing' : '')}>
       <header class="top">
-        <a class="logo" href="#/">
+        <a class="logo" href={mode === 'music' ? '#/music' : '#/'}>
           <span class="logo-mark">
             <Icon name="play" />
           </span>
           <span class="logo-text">CouchTube</span>
         </a>
-        <SearchBox initial={route.params.q} />
+        <div class="modes">
+          <a href="#/" class={mode === 'video' ? 'on' : ''} aria-label="YouTube">
+            <Icon name="play" size={18} />
+            <span>YouTube</span>
+          </a>
+          <a href="#/music" class={mode === 'music' ? 'on' : ''} aria-label="Music">
+            <MIcon name="music" size={18} />
+            <span>Music</span>
+          </a>
+        </div>
+        <SearchBox initial={route.params.q} music={mode === 'music'} />
         <button class="account-btn" onClick={() => (a.signedIn ? navigate('/settings') : setSignIn(true))} title={a.signedIn ? a.name : 'Sign in'}>
           {a.signedIn ? (
             <Avatar src={a.avatar} name={a.name} size="34px" />
@@ -110,9 +141,9 @@ export function App() {
         </button>
       </header>
       <nav class="side">
-        {NAV.map(([href, label, icon]) => (
+        {NAV[mode].map(([href, label, icon]) => (
           <a key={href} href={'#' + href} class={active === href ? 'on' : ''}>
-            {icon === 'music' ? <MIcon name="music" /> : <Icon name={icon} />}
+            <Icon name={icon} />
             <span>{label}</span>
           </a>
         ))}
@@ -120,9 +151,9 @@ export function App() {
       <main>{page}</main>
       {!(first === 'music' && second === 'now') && first !== 'watch' && <MiniPlayer />}
       <nav class="bottom">
-        {NAV.map(([href, label, icon]) => (
+        {NAV[mode].map(([href, label, icon]) => (
           <a key={href} href={'#' + href} class={active === href ? 'on' : ''}>
-            {icon === 'music' ? <MIcon name="music" /> : <Icon name={icon} />}
+            <Icon name={icon} />
             <span>{label}</span>
           </a>
         ))}

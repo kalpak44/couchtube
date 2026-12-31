@@ -47,11 +47,6 @@ export function fmtAge(ts) {
   return 'just now';
 }
 
-// hqdefault is 4:3 with the letterbox baked in; object-fit: cover crops it to 16:9.
-export function thumb(id) {
-  return 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
-}
-
 export function debounce(fn, ms) {
   let t = null;
   return function (...args) {

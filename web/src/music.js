@@ -40,13 +40,6 @@ export function musicState() {
   return state;
 }
 
-// fallbackArt is a smaller copy of the same artwork, tried once when the image
-// host refuses the large size.
-export function fallbackArt(src) {
-  if (src.indexOf('=w544-h544') > 0) return src.replace('=w544-h544', '=w226-h226');
-  return src;
-}
-
 export function playable(item) {
   return item && (item.type === 'song' || item.type === 'video') && item.id;
 }
@@ -314,10 +307,15 @@ function mediaSession(it) {
   }
 }
 
+// The library puts playlists, albums and artists ahead of the songs.
+const LIBRARY_ORDER = ['Your playlists', 'Saved albums', 'Your artists', 'Recently played', 'Liked music'];
+
 export const musicApi = {
   home: () => fetch('/api/music/home').then(json),
   // The signed-in account's library; empty when signed out.
   library: () => fetch('/api/music/library').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+  // The same shelves in the order the Library page shows them.
+  libraryPage: () => musicApi.library().then((list) => list.slice().sort((a, b) => LIBRARY_ORDER.indexOf(a.title) - LIBRARY_ORDER.indexOf(b.title))),
   // Library shelves first, then YouTube Music's own.
   homeWithLibrary: (signedIn) =>
     Promise.all([signedIn ? musicApi.library() : Promise.resolve([]), musicApi.home()]).then(([lib, home]) => ({

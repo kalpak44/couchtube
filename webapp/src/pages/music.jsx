@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
   cycleRepeat,
-  fallbackArt,
   jumpTo,
   musicApi,
   next,
@@ -15,8 +14,9 @@ import {
 } from '../../../web/src/music.js';
 import { fmtDuration } from '../../../web/src/util.js';
 import { getAccount } from '../../../web/src/state.js';
-import { Icon } from '../components.jsx';
-import { navigate, useAsync } from '../lib.js';
+import { smallArt } from '../../../web/src/art.js';
+import { Artwork, Icon } from '../components.jsx';
+import { navigate, setQueue, swap, useAsync } from '../lib.js';
 
 const MUSIC_ICONS = {
   music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
@@ -40,26 +40,13 @@ export function MIcon({ name, size }) {
   );
 }
 
-// Art falls back to the always-present small thumbnail when a video has no hq720.
-export function Art({ src, round }) {
-  return (
-    <span class={'art' + (round ? ' round' : '')}>
-      {src ? (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          onError={(e) => {
-            const img = e.currentTarget;
-            const next = fallbackArt(img.src);
-            if (next !== img.src) img.src = next;
-          }}
-        />
-      ) : (
-        <MIcon name="music" />
-      )}
-    </span>
-  );
+export function Art({ src, round, wide }) {
+  return <span class={'art' + (round ? ' round' : '') + (wide ? ' wide' : '')}>{src ? <Artwork src={src} /> : <MIcon name="music" />}</span>;
+}
+
+// Wash tints the page with an artwork's colours.
+function Wash({ src }) {
+  return <div class="now-backdrop" style={src ? { backgroundImage: 'url("' + smallArt(src) + '")' } : null} />;
 }
 
 export function useMusic() {
@@ -74,11 +61,11 @@ function open(items, i) {
   else navigate('/music/b/' + it.id);
 }
 
-function MusicCard({ items, i }) {
+function MusicCard({ items, i, wide }) {
   const it = items[i];
   return (
     <button class={'mcard' + (it.type === 'artist' ? ' artist' : '')} onClick={() => open(items, i)}>
-      <Art src={it.thumb} round={it.type === 'artist'} />
+      <Art src={it.thumb} round={it.type === 'artist'} wide={wide} />
       <span class="mcard-title">{it.title}</span>
       <span class="mcard-sub">{it.type === 'artist' ? 'Artist' : it.artist || it.subtitle || ''}</span>
     </button>
@@ -110,44 +97,74 @@ function isTrackShelf(sh) {
 }
 
 function Shelves({ page, now }) {
-  return page.shelves.map((sh) => (
+  return page.shelves.map((sh) => {
+    // Rows of music videos get wide tiles.
+    const wide = sh.items.every((it) => it.type === 'video');
+    return (
     <section class="row" key={sh.title}>
       <h2>{sh.title}</h2>
       {isTrackShelf(sh) ? (
         <TrackList items={sh.items} now={now} />
       ) : (
-        <div class="row-scroll music-scroll">
+        <div class={'row-scroll music-scroll' + (wide ? ' wide' : '')}>
           {sh.items.map((_, i) => (
-            <MusicCard key={i} items={sh.items} i={i} />
+            <MusicCard key={i} items={sh.items} i={i} wide={wide} />
           ))}
         </div>
       )}
+    </section>
+    );
+  });
+}
+
+// Loading keeps the page's shape while its shelves load.
+function MusicSkeletons() {
+  return [0, 1].map((n) => (
+    <section class="row" key={n}>
+      <h2>&nbsp;</h2>
+      <div class="row-scroll music-scroll">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} class="mcard skeleton">
+            <span class="art" />
+            <span class="mcard-title">&nbsp;</span>
+          </div>
+        ))}
+      </div>
     </section>
   ));
 }
 
 export function MusicPage({ q }) {
-  const [text, setText] = useState(q || '');
   const now = useMusic();
-  useEffect(() => setText(q || ''), [q]);
   const signedIn = getAccount().signedIn;
   const { data, error, loading } = useAsync(() => (q ? musicApi.search(q) : musicApi.homeWithLibrary(signedIn)), [q, signedIn]);
   return (
     <div class="page music-page">
-      <form
-        class="music-search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) navigate('/music?q=' + encodeURIComponent(text.trim()));
-        }}
-      >
-        <MIcon name="music" />
-        <input type="search" placeholder="Search songs, albums and artists" value={text} onInput={(e) => setText(e.currentTarget.value)} />
-      </form>
       {q && <h1 class="page-title">Music for “{q}”</h1>}
-      {loading && <div class="empty">Loading…</div>}
+      {loading && <MusicSkeletons />}
       {error && <div class="empty">{error}</div>}
       {data && (data.shelves.length ? <Shelves page={data} now={now && now.current} /> : <div class="empty">No music found</div>)}
+    </div>
+  );
+}
+
+export function MusicLibraryPage({ onSignIn }) {
+  const now = useMusic();
+  const signedIn = getAccount().signedIn;
+  const { data, loading } = useAsync(() => (signedIn ? musicApi.libraryPage() : Promise.resolve([])), [signedIn]);
+  return (
+    <div class="page music-page">
+      <h1 class="page-title">Library</h1>
+      {!signedIn && (
+        <div class="empty">
+          <p>Sign in to see your playlists, artists and liked music.</p>
+          <button class="btn primary" onClick={onSignIn}>
+            <Icon name="person" size={18} /> Sign in
+          </button>
+        </div>
+      )}
+      {signedIn && loading && <MusicSkeletons />}
+      {signedIn && data && (data.length ? <Shelves page={{ shelves: data }} now={now && now.current} /> : <div class="empty">Your library is empty or could not be reached</div>)}
     </div>
   );
 }
@@ -161,6 +178,7 @@ export function CollectionPage({ id }) {
   const songs = trackShelf ? trackShelf.items : data.shelves.reduce((all, sh) => all.concat(sh.items.filter(playable)), []);
   return (
     <div class="page music-page">
+      <Wash src={data.thumb} />
       <div class="coll-head">
         <Art src={data.thumb} round={id.indexOf('UC') === 0} />
         <div class="coll-info">
@@ -230,6 +248,13 @@ export function MiniPlayer() {
   );
 }
 
+// openVideo plays the song's video from the same second, with the queue behind
+// it; the watch page's Song button comes back.
+function openVideo(s) {
+  setQueue(s.queue.map((it) => ({ id: it.id, title: it.title, channel: it.artist, duration: it.duration })), s.index);
+  swap('/watch/' + s.current.id + '?song=1&t=' + Math.floor(s.time));
+}
+
 export function NowPlayingPage() {
   const s = useMusic();
   if (!s || !s.current) {
@@ -243,12 +268,20 @@ export function NowPlayingPage() {
   const d = s.duration || cur.duration || 0;
   return (
     <div class="now-page">
-      <div class="now-backdrop" style={cur.thumb ? { backgroundImage: 'url("' + cur.thumb + '")' } : null} />
+      <Wash src={cur.thumb} />
       <div class="now-main">
         <button class="icon-btn now-close" onClick={() => history.back()} aria-label="Close">
           <MIcon name="down" size={32} />
         </button>
-        <Art src={cur.thumb} />
+        <div class="modes now-modes">
+          <span class="on">
+            <MIcon name="music" size={18} /> <span>Song</span>
+          </span>
+          <button onClick={() => openVideo(s)}>
+            <MIcon name="movie" size={18} /> <span>Video</span>
+          </button>
+        </div>
+        <Art src={cur.thumb} wide={cur.type === 'video'} />
         <div class="now-text">
           <h1>{cur.title}</h1>
           <div class="muted">
@@ -272,9 +305,6 @@ export function NowPlayingPage() {
           <span>{d ? fmtDuration(d) : ''}</span>
         </div>
         <Controls s={s} big />
-        <a class="btn now-video" href={'#/watch/' + cur.id}>
-          <MIcon name="movie" size={18} /> Watch the video
-        </a>
       </div>
       <div class="now-queue">
         <h2>Up next</h2>

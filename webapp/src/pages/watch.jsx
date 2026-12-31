@@ -1,17 +1,27 @@
 import Hls from 'hls.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
-import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, profileOf } from '../../../web/src/media.js';
-import { pauseMusic } from '../../../web/src/music.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, keepsStalling, levelBelow, profileOf, topLevel } from '../../../web/src/media.js';
+import { videoArt } from '../../../web/src/art.js';
+import { pauseMusic, resumeSong } from '../../../web/src/music.js';
 import { DashEngine } from '../../../web/src/dash.js';
 import { SB_CATEGORIES, getSettings, isSubscribed, recordProgress, toggleSub } from '../../../web/src/state.js';
 import { fmtAge, fmtCount, fmtDuration, fmtViews } from '../../../web/src/util.js';
+import { MIcon } from './music.jsx';
 import { Icon, VideoCard } from '../components.jsx';
-import { navigate, queueFor, setQueue, toast } from '../lib.js';
+import { navigate, queueFor, setQueue, swap, toast } from '../lib.js';
 
 const SB_LABELS = {};
 SB_CATEGORIES.forEach(([k, l]) => (SB_LABELS[k] = l));
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+// A phone holds the best quality its own screen can show, since more would only
+// cost data and battery; computers may be on a larger display, so get it all.
+function screenCap() {
+  if (!window.matchMedia || !window.matchMedia('(pointer: coarse)').matches) return 0;
+  const px = Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1);
+  return [1080, 1440, 2160].find((h) => h >= px) || 0;
+}
 
 function levelLabel(height, fps, profile) {
   return height + 'p' + (fps > 30 ? Math.round(fps) : '') + (profile === 'hdr' ? ' HDR' : '');
@@ -33,7 +43,10 @@ class Session {
     this.lastSaved = 0;
     this.alive = true;
     this.onTime = () => this.tick();
+    this.stalls = [];
+    this.onWaiting = () => this.onStall();
     video.addEventListener('timeupdate', this.onTime);
+    video.addEventListener('waiting', this.onWaiting);
     this.saver = setInterval(() => this.save(false), 10000);
   }
 
@@ -72,7 +85,9 @@ class Session {
     const s = getSettings();
     const v = this.video;
     this.codec = profile || BEST_PROFILE;
-    v.playbackRate = s.speed || 1;
+    // Kept here because Shaka sets the video's own rate to 0 while it buffers.
+    this.speed = this.speed || s.speed || 1;
+    v.playbackRate = this.speed;
     // A video played the TV way comes as DASH; the rest as HLS.
     const Engine = this.info.dash ? DashEngine : Hls;
     if ((this.info.dash || this.info.hls) && Engine.isSupported()) {
@@ -86,7 +101,7 @@ class Session {
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         // The server answers with the best format the video has, not always the one asked for.
         this.codec = profileOf(hls.levels.length && hls.levels[0].videoCodec) || this.codec;
-        const want = height ? this.levelIndex(height, fps) : s.quality !== 'auto' ? this.bestLevel() : -1;
+        const want = height ? this.levelIndex(height, fps) : topLevel(hls.levels, screenCap());
         if (want >= 0) hls.currentLevel = want;
         v.play().catch(() => {});
         this.change();
@@ -145,14 +160,16 @@ class Session {
     }
   }
 
-  bestLevel() {
+  // onStall steps a held quality down when playback keeps running dry.
+  onStall() {
+    const v = this.video;
+    if (!this.hls || this.hls.autoLevelEnabled || v.seeking || v.currentTime < 2 || !keepsStalling(this.stalls)) return;
     const levels = this.hls.levels;
-    let best = -1;
-    levels.forEach((l, i) => {
-      const b = levels[best];
-      if (!b || l.height > b.height || (l.height === b.height && l.bitrate > b.bitrate)) best = i;
-    });
-    return best;
+    const lower = levelBelow(levels, this.hls.currentLevel);
+    if (lower < 0) return;
+    this.hls.currentLevel = lower;
+    toast('Lowered to ' + levels[lower].height + 'p to stop buffering');
+    this.change();
   }
 
   levelIndex(height, fps) {
@@ -290,6 +307,7 @@ class Session {
     this.alive = false;
     clearInterval(this.saver);
     this.video.removeEventListener('timeupdate', this.onTime);
+    this.video.removeEventListener('waiting', this.onWaiting);
     this.detach();
   }
 }
@@ -375,14 +393,25 @@ export function WatchPage({ id, params }) {
     const next = upNext[0];
     if (!next) return;
     setQueue(upNext, 0);
-    navigate('/watch/' + next.id);
+    if (params.song) swap('/watch/' + next.id + '?song=1&t=0');
+    else navigate('/watch/' + next.id);
+  }
+
+  // toSong hands the video back to Now Playing at the same second.
+  function toSong() {
+    const cur = queueFor(id).items.find((it) => it.id === id) || {};
+    const title = cur.title || (info && info.title) || '';
+    const artist = cur.channel || (info && info.channel) || '';
+    resumeSong({ type: 'song', id, title, artist, thumb: videoArt(id) }, videoRef.current.currentTime);
+    swap('/music/now');
   }
 
   useEffect(() => {
     const v = videoRef.current;
     const ended = () => {
       if (session) session.save(true);
-      if (getSettings().autoplay && upNext.length) setCountdown(5);
+      if (params.song && upNext.length) playNext();
+      else if (getSettings().autoplay && upNext.length) setCountdown(5);
     };
     v.addEventListener('ended', ended);
     return () => v.removeEventListener('ended', ended);
@@ -439,6 +468,16 @@ export function WatchPage({ id, params }) {
         {session && <SeekMarks session={session} duration={duration} />}
 
         <div class="player-bar">
+          {params.song && (
+            <div class="modes">
+              <button onClick={toSong}>
+                <MIcon name="music" size={18} /> <span>Song</span>
+              </button>
+              <span class="on">
+                <MIcon name="movie" size={18} /> <span>Video</span>
+              </span>
+            </div>
+          )}
           {session && session.hls && (
             <label class="pick">
               <span>Quality</span>
@@ -466,8 +505,9 @@ export function WatchPage({ id, params }) {
           )}
           <label class="pick">
             <span>Speed</span>
-            <select value={String(videoRef.current ? videoRef.current.playbackRate : 1)} onChange={(e) => {
-              videoRef.current.playbackRate = parseFloat(e.currentTarget.value);
+            <select value={String((session && session.speed) || 1)} onChange={(e) => {
+              session.speed = parseFloat(e.currentTarget.value);
+              videoRef.current.playbackRate = session.speed;
               change();
             }}>
               {SPEEDS.map((s) => (

@@ -120,22 +120,16 @@ export function musicHomeScreen(ctx) {
   return { el: p.el, initialFocus: firstIn(shelves) };
 }
 
-// The library puts playlists, albums and artists ahead of the songs.
-const LIBRARY_ORDER = ['Your playlists', 'Saved albums', 'Your artists', 'Recently played', 'Liked music'];
-
 export function musicLibraryScreen(ctx) {
   const shelves = h('div', { class: 'mshelves' });
   const p = page([h('div', { class: 'screen-head' }, h('h1', null, icon('library'), 'Library')), shelves]);
   if (getAccount().signedIn) {
     fill(
       shelves,
-      () => musicApi.library(),
+      () => musicApi.libraryPage(),
       (list) =>
         list.length
-          ? list
-              .slice()
-              .sort((a, b) => LIBRARY_ORDER.indexOf(a.title) - LIBRARY_ORDER.indexOf(b.title))
-              .map((sh) => (sh.title === 'Liked music' ? trackList(ctx, sh, p.onFocus) : shelfRow(ctx, sh, p.onFocus)))
+          ? list.map((sh) => (sh.title === 'Liked music' ? trackList(ctx, sh, p.onFocus) : shelfRow(ctx, sh, p.onFocus)))
           : [h('div', { class: 'empty' }, 'Your library is empty or could not be reached')],
     );
   } else {

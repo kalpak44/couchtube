@@ -40,7 +40,6 @@ export function rowLangName(lang) {
 }
 
 export const DEFAULTS = {
-  quality: 'best',
   maxHeight: 0,
   audioLang: '',
   speed: 1,

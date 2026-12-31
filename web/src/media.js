@@ -55,3 +55,37 @@ export function adWait(info) {
 export function adWaitNote(info) {
   return 'Starts in ' + adWait(info) + ' s: YouTube holds it for its ad time';
 }
+
+// topLevel is the best of a stream's levels: the tallest, then the smoothest,
+// then the highest bitrate. A cap leaves out levels whose short side exceeds it.
+export function topLevel(levels, cap) {
+  let best = -1;
+  levels.forEach((l, i) => {
+    if (cap && Math.min(l.width || l.height, l.height) > cap) return;
+    const b = levels[best];
+    if (!b || (l.height - b.height || (l.frameRate || 0) - (b.frameRate || 0) || l.bitrate - b.bitrate) > 0) best = i;
+  });
+  return best < 0 && cap && levels.length ? 0 : best;
+}
+
+// levelBelow is the best level shorter than level i, or -1.
+export function levelBelow(levels, i) {
+  const cur = levels[i];
+  let lower = -1;
+  if (!cur) return lower;
+  levels.forEach((l, n) => {
+    const b = levels[lower];
+    if (l.height < cur.height && (!b || l.height > b.height || (l.height === b.height && l.bitrate > b.bitrate))) lower = n;
+  });
+  return lower;
+}
+
+// keepsStalling counts one stall and tells when three fall within 20 seconds.
+export function keepsStalling(times) {
+  const now = Date.now();
+  while (times.length && now - times[0] >= 20000) times.shift();
+  times.push(now);
+  if (times.length < 3) return false;
+  times.length = 0;
+  return true;
+}

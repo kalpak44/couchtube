@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { currentFocus, focus } from '../nav.js';
 import { getAccount, getSettings, historyList } from '../state.js';
 import { row } from '../ui.js';
-import { sharpArt, videoArt } from '../art.js';
+import { pixels, sharpArt, videoArt } from '../art.js';
 import { debounce, fmtDuration, metaLine } from '../util.js';
 
 function continueItems() {
@@ -44,7 +44,7 @@ export function homeScreen(ctx) {
     heroImg.classList.remove('shown');
     heroImg.dataset.id = item.id;
     heroImg.onload = () => heroImg.classList.add('shown');
-    sharpArt(videoArt(item.id), 84, (url) => {
+    sharpArt(videoArt(item.id), pixels(84), (url) => {
       if (heroImg.dataset.id === item.id) heroImg.src = url;
     });
     heroTitle.textContent = item.title;

@@ -24,8 +24,32 @@ export function useRoute() {
   return route;
 }
 
+// swap goes to a page in place of this one, so Back skips it.
+export function swap(to) {
+  location.replace('#' + to);
+}
+
 export function navigate(to) {
   location.hash = to;
+}
+
+// The mode, YouTube or Music, that this browser last used.
+const MODE_KEY = 'ct.mode';
+
+export function savedMode() {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'music' ? 'music' : 'video';
+  } catch (e) {
+    return 'video';
+  }
+}
+
+export function saveMode(mode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch (e) {
+    // Private windows may refuse; the page itself still tells the mode.
+  }
 }
 
 // --- Up next: the list a video was opened from --------------------------------------------

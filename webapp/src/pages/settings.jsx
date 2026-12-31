@@ -182,18 +182,9 @@ export function SettingsPage({ onSignIn }) {
         <span class="muted">{sup.pixels}</span>
       </div>
       <Select
-        label="Starting quality"
-        value={s.quality}
-        options={[
-          ['best', 'Best supported'],
-          ['auto', 'Automatic'],
-        ]}
-        onChange={(v) => set('quality', v)}
-      />
-      <Select
         label="Maximum quality"
         value={s.maxHeight}
-        options={[0, 2160, 1440, 1080, 720, 480].map((h) => [h, h ? h + 'p' : 'Automatic'])}
+        options={[0, 2160, 1440, 1080, 720, 480].map((h) => [h, h ? h + 'p' : 'Best available'])}
         onChange={(v) => set('maxHeight', parseInt(v, 10))}
       />
       <Select label="Preferred audio language" value={s.audioLang} options={LANGS} onChange={(v) => set('audioLang', v)} />

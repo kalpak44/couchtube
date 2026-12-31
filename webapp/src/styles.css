@@ -1,5 +1,6 @@
 :root {
   --bg: #0b0d10;
+  --bar: rgba(11, 13, 16, 0.94);
   --surface: #15181d;
   --surface-2: #20252d;
   --line: #2a3038;
@@ -26,6 +27,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The page colour is the root's alone, so an artwork's wash can sit above it. */
+body {
+  background: none;
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -46,6 +52,15 @@ input {
   color: var(--muted);
 }
 
+/* Music mode is neutral black, so the artwork carries the colour. */
+.music-mode {
+  --bg: #030303;
+  --bar: rgba(3, 3, 3, 0.94);
+  --surface: #121212;
+  --surface-2: #242424;
+  --line: #262626;
+}
+
 /* --- Shell -------------------------------------------------------------------------------- */
 
 .top {
@@ -59,7 +74,7 @@ input {
   align-items: center;
   gap: 16px;
   padding: 0 16px;
-  background: rgba(11, 13, 16, 0.92);
+  background: var(--bar);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
@@ -80,6 +95,39 @@ input {
   height: 32px;
   border-radius: 9px;
   background: var(--accent);
+}
+
+/* A pair of choices, such as YouTube and Music, or Song and Video. */
+.modes {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--surface-2);
+}
+
+.modes > * {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.modes > :hover {
+  color: var(--text);
+}
+
+.modes > .on {
+  background: var(--text);
+  color: #000;
 }
 
 .search {
@@ -963,7 +1011,9 @@ main {
     --top: 56px;
   }
 
-  .logo-text,
+  /* The mode switch takes the logo's place. */
+  .logo,
+  .top .modes span,
   .signin-label {
     display: none;
   }
@@ -975,6 +1025,10 @@ main {
 
   .search > .icon-btn {
     width: 44px;
+  }
+
+  .top .modes > * {
+    padding: 0 10px;
   }
 
   .side {
@@ -1062,7 +1116,7 @@ main {
     display: flex;
     justify-content: space-around;
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-    background: rgba(11, 13, 16, 0.96);
+    background: var(--bar);
     border-top: 1px solid var(--line);
   }
 
@@ -1137,29 +1191,35 @@ main {
   object-fit: cover;
 }
 
-.music-search {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 640px;
-  height: 46px;
-  margin-bottom: 24px;
-  padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 23px;
-  background: var(--surface);
-}
-
-.music-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: none;
-}
-
 .music-scroll {
-  grid-auto-columns: 180px;
+  grid-auto-columns: 200px;
+}
+
+.music-scroll.wide {
+  grid-auto-columns: 340px;
+}
+
+.art.wide {
+  aspect-ratio: 16 / 9;
+}
+
+.art .letterboxed {
+  transform: scale(1.334);
+}
+
+.art.wide .letterboxed {
+  transform: none;
+}
+
+img.broken {
+  visibility: hidden;
+}
+
+.mcard.skeleton .art,
+.mcard.skeleton .mcard-title {
+  border-radius: 8px;
+  background: var(--surface-2);
+  animation: pulse 1.4s ease-in-out infinite;
 }
 
 .mcard {
@@ -1419,6 +1479,14 @@ main:has(+ .mini-player) {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
+.now-main .art.wide {
+  width: min(640px, 100%);
+}
+
+.now-modes {
+  margin-top: 4px;
+}
+
 .now-text {
   width: 100%;
   margin-top: 24px;
@@ -1499,12 +1567,22 @@ main:has(+ .mini-player) {
     grid-auto-columns: 42%;
   }
 
+  .music-scroll.wide {
+    grid-auto-columns: 78%;
+  }
+
   .coll-head .art {
     width: 160px;
   }
 
   .coll-info h1 {
     font-size: 24px;
+  }
+
+  .watching .player-bar .modes > * {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
   }
 
   .now-playing .bottom {

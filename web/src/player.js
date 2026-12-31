@@ -6,7 +6,7 @@ import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
 import { artImg, videoArt } from './art.js';
-import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, canPlay, profileOf } from './media.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, adWait, adWaitNote, canPlay, keepsStalling, levelBelow, profileOf, topLevel } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
 import { DashEngine } from './dash.js';
 import { fmtAge, fmtDuration, fmtViews } from './util.js';
@@ -205,6 +205,7 @@ class Player {
     this.info = null;
     this.segments = [];
     this.recorded = false;
+    this.stalls = [];
     this.refreshed = false;
     this.recovered = false;
     this.lastSaved = 0;
@@ -301,7 +302,7 @@ class Player {
         } else {
           // The top level of the chosen format, held rather
           // than left to the bandwidth estimate.
-          const i = this.bestLevel();
+          const i = topLevel(hls.levels);
           if (i >= 0) hls.currentLevel = i;
         }
         this.tryPlay();
@@ -773,34 +774,14 @@ class Player {
 
   // --- Menus -----------------------------------------------------------------------
 
-  bestLevel() {
-    const levels = (this.hls && this.hls.levels) || [];
-    let best = -1;
-    levels.forEach((l, i) => {
-      const b = levels[best];
-      if (!b || l.height > b.height || (l.height === b.height && (l.frameRate || 0) > (b.frameRate || 0)) ||
-        (l.height === b.height && (l.frameRate || 0) === (b.frameRate || 0) && l.bitrate > b.bitrate)) best = i;
-    });
-    return best;
-  }
-
   // onStall steps a held quality down one level when the TV keeps running out
   // of buffer, instead of stuttering at a level it cannot sustain.
   onStall() {
     const v = this.video;
     if (!this.hls || this.hls.autoLevelEnabled || v.seeking || this.pendingSeek != null || v.currentTime < 2) return;
-    const now = Date.now();
-    this.stalls = (this.stalls || []).filter((t) => now - t < 20000);
-    this.stalls.push(now);
-    if (this.stalls.length < 3) return;
-    this.stalls = [];
+    if (!keepsStalling(this.stalls)) return;
     const levels = this.hls.levels;
-    const cur = levels[this.hls.currentLevel];
-    if (!cur) return;
-    let lower = -1;
-    levels.forEach((l, i) => {
-      if (l.height < cur.height && (lower < 0 || l.height > levels[lower].height || (l.height === levels[lower].height && l.bitrate > levels[lower].bitrate))) lower = i;
-    });
+    const lower = levelBelow(levels, this.hls.currentLevel);
     if (lower < 0) return;
     this.hls.currentLevel = lower;
     toast('Lowered to ' + levelLabel(levels[lower]) + ' to stop buffering');

@@ -1,8 +1,9 @@
 import qrcode from 'qrcode-generator';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../web/src/api.js';
 import { getAccount, historyEntry, refreshAccount } from '../../web/src/state.js';
-import { fmtDuration, metaLine, thumb } from '../../web/src/util.js';
+import { showArt, videoArt } from '../../web/src/art.js';
+import { fmtDuration, metaLine } from '../../web/src/util.js';
 import { setQueue, toast } from './lib.js';
 
 const PATHS = {
@@ -19,6 +20,7 @@ const PATHS = {
   play: 'M8 5v14l11-7z',
   tv: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  library: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5a2.5 2.5 0 1 1-2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2z',
   check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
 };
@@ -39,13 +41,23 @@ export function Avatar({ src, name, size }) {
   );
 }
 
+// Artwork shows an image at the resolution of the box it fills.
+export function Artwork({ src }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const img = ref.current;
+    return showArt(img, src, () => img.clientWidth * (window.devicePixelRatio || 1));
+  }, [src]);
+  return <img ref={ref} alt="" loading="lazy" />;
+}
+
 export function VideoCard({ item, list, index, hideChannel }) {
   const hist = historyEntry(item.id);
   const progress = item.watched || (hist && hist.duration ? Math.min(1, hist.position / hist.duration) : 0);
   return (
     <a class="card" href={'#/watch/' + item.id} onClick={() => list && setQueue(list, index)}>
       <div class="card-thumb">
-        <img src={thumb(item.id)} alt="" loading="lazy" />
+        <Artwork src={videoArt(item.id)} />
         {item.live ? <span class="badge live">LIVE</span> : item.duration ? <span class="badge">{fmtDuration(item.duration)}</span> : null}
         {progress > 0.02 && (
           <div class="card-progress">

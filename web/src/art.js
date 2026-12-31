@@ -13,7 +13,7 @@ const PLACEHOLDER = 120;
 const found = {};
 
 // pixels is how many device pixels a length in rem covers.
-function pixels(rem) {
+export function pixels(rem) {
   return ((rem * window.innerWidth) / 120) * (window.devicePixelRatio || 1);
 }
 
@@ -44,9 +44,10 @@ function candidates(src, px) {
   return n > 226 ? [resize(src, n)] : [];
 }
 
-// sharpArt finds the best copy that exists and hands it to done once loaded.
-export function sharpArt(src, rem, done) {
-  const urls = candidates(src, pixels(rem));
+// sharpArt finds the best copy that exists for a box of px device pixels and
+// hands it to done once loaded.
+export function sharpArt(src, px, done) {
+  const urls = candidates(src, px);
   const key = urls[0];
   if (!key) return;
   const attempt = (i) => {
@@ -82,22 +83,36 @@ const observer =
       })
     : null;
 
-// artImg shows src in a box whose longer side is rem wide.
-export function artImg(src, rem, cls) {
-  const small = smallArt(src);
-  const img = h('img', { src: small, alt: '', class: cls || null });
+// showArt puts src into an image, small at first and sharp once on screen;
+// width gives the box's device pixels then. It returns a function that stops it.
+export function showArt(img, src, width) {
+  let on = true;
+  img.classList.remove('letterboxed', 'broken');
   img.onerror = () => {
     img.onerror = () => img.classList.add('broken');
     img.src = src;
   };
+  img.src = smallArt(src);
   img.__sharpen = () =>
-    sharpArt(src, rem, (url) => {
+    sharpArt(src, width(), (url) => {
+      if (!on) return;
       img.src = url;
       // Only this size has black bars baked in; square boxes zoom past them.
       img.classList.toggle('letterboxed', url.indexOf('/sddefault') > 0);
     });
   if (observer) observer.observe(img);
   else img.__sharpen();
+  return () => {
+    on = false;
+    clearTimeout(img.__wait);
+    if (observer) observer.unobserve(img);
+  };
+}
+
+// artImg is an image of src for a box whose longer side is rem wide.
+export function artImg(src, rem, cls) {
+  const img = h('img', { alt: '', class: cls || null });
+  showArt(img, src, () => pixels(rem));
   return img;
 }
 

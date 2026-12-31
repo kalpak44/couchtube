@@ -333,6 +333,11 @@ class Player {
 
   onHlsError(d) {
     if (!d.fatal) return;
+    const level = this.hls && this.hls.levels[d.level != null ? d.level : this.hls.loadLevel];
+    fetch('/api/log', {
+      method: 'POST',
+      body: [this.info && this.info.id, d.type, d.details, d.error && d.error.message, level && level.height + ' ' + level.codecSet, navigator.userAgent].join(' | '),
+    }).catch(() => {});
     if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
       // Stream URLs expire after a few hours; fetch fresh ones once.
       if (!this.refreshed) {

@@ -54,3 +54,17 @@ https://manifest.googlevideo.com/en/360
 		t.Fatalf("without AAC picked %q", got)
 	}
 }
+
+func TestMuxedLevelsShareOneAudioCodec(t *testing.T) {
+	master := `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="mp4a.40.5,avc1.4D400C",RESOLUTION=256x144
+https://manifest.googlevideo.com/144
+#EXT-X-STREAM-INF:BANDWIDTH=3,CODECS="mp4a.40.2,avc1.4D401E",RESOLUTION=640x360
+https://manifest.googlevideo.com/360
+#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS="mp4a.40.2,avc1.640028",RESOLUTION=1920x1080
+https://manifest.googlevideo.com/1080
+`
+	if got := strings.Join(keptURLs(rewriteMaster(master, "avc", 0, "")), " "); got != "360 1080" {
+		t.Fatalf("kept %q", got)
+	}
+}

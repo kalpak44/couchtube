@@ -61,7 +61,11 @@ func rewriteMaster(body, profile string, maxHeight int, audio string) string {
 		attempts = codecFallbacks["avc"]
 	}
 	lang, muxed := muxedAudio(body, audio)
+	main := mainAudioCodec(body)
 	keep := func(line string) bool {
+		if main != "" && audioCodecOf(line) != "" && audioCodecOf(line) != main {
+			return false
+		}
 		if !muxed {
 			return true
 		}
@@ -76,6 +80,42 @@ func rewriteMaster(body, profile string, maxHeight int, audio string) string {
 	}
 	out, _ := filterMaster(body, "", 0, keep)
 	return out
+}
+
+// audioCodecOf is the audio codec muxed into a variant, empty when its audio is
+// a separate rendition.
+func audioCodecOf(line string) string {
+	m := codecsAttr.FindStringSubmatch(line)
+	if m == nil {
+		return ""
+	}
+	for _, c := range strings.Split(m[1], ",") {
+		if c = strings.TrimSpace(c); strings.HasPrefix(c, "mp4a") {
+			return c
+		}
+	}
+	return ""
+}
+
+// mainAudioCodec is the audio codec of the highest-bandwidth muxed variant. The
+// low variants carry HE-AAC and the rest AAC-LC, and a TV browser without
+// SourceBuffer.changeType fails when a quality switch changes it.
+func mainAudioCodec(body string) string {
+	codec, best := "", -1
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		c := audioCodecOf(line)
+		bw := bandwidthAttr.FindStringSubmatch(line)
+		if c == "" || bw == nil {
+			continue
+		}
+		if n, _ := strconv.Atoi(bw[1]); n > best {
+			codec, best = c, n
+		}
+	}
+	return codec
 }
 
 var (

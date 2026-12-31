@@ -137,6 +137,13 @@ func (s *server) handler() http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	// The TV's console is out of reach, so its player reports fatal errors here.
+	mux.HandleFunc("POST /api/log", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 512))
+		log.Printf("client: %q", b)
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("GET /api/cast/code", s.handleCastCode)
 	mux.HandleFunc("GET /api/cast/events", s.handleCastEvents)
 	mux.HandleFunc("POST /api/cast/state", s.handleCastState)

@@ -57,6 +57,7 @@ export function SettingsPage({ onSignIn }) {
   const [, setTick] = useState(0);
   const [cast, setCast] = useState(null);
   const [newRow, setNewRow] = useState('');
+  const [newName, setNewName] = useState('');
   const s = getSettings();
   const a = getAccount();
   const set = (k, v) => {
@@ -261,12 +262,15 @@ export function SettingsPage({ onSignIn }) {
           e.preventDefault();
           const q = newRow.trim();
           if (!q) return;
-          set('homeRows', s.homeRows.concat([{ type: 'search', title: q.charAt(0).toUpperCase() + q.slice(1), q }]));
+          const title = newName.trim() || q.charAt(0).toUpperCase() + q.slice(1);
+          set('homeRows', s.homeRows.concat([{ type: 'search', title, q }]));
           setNewRow('');
-          toast('Added “' + q + '” to Home');
+          setNewName('');
+          toast('Added “' + title + '” to Home');
         }}
       >
-        <input class="text-input" placeholder="Add a row: type a search" value={newRow} onInput={(e) => setNewRow(e.currentTarget.value)} />
+        <input class="text-input" placeholder="Row name" value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
+        <input class="text-input" placeholder="Search" value={newRow} onInput={(e) => setNewRow(e.currentTarget.value)} />
         <button class="btn primary" type="submit">
           Add
         </button>

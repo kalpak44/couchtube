@@ -183,21 +183,35 @@ export function settingsScreen() {
         ),
       );
     });
+    // A new row takes a name first, then the search that fills it.
+    const nameInput = h('input', {
+      class: 'setting-input focusable',
+      type: 'text',
+      placeholder: 'New row: its name, then press OK',
+      onActivate: () => {
+        if (document.activeElement !== nameInput) return nameInput.focus();
+        nameInput.blur();
+        focus(input);
+        input.focus();
+      },
+    });
     const input = h('input', {
       class: 'setting-input focusable',
       type: 'text',
-      placeholder: 'Add a row: type a search, then press OK',
+      placeholder: 'Its search, then press OK to add the row',
       onActivate: () => {
         if (document.activeElement !== input) return input.focus();
         const q = input.value.trim();
         if (!q) return;
         input.blur();
-        const rows = getSettings().homeRows.concat([{ type: 'search', title: q.charAt(0).toUpperCase() + q.slice(1), q }]);
+        const title = nameInput.value.trim() || q.charAt(0).toUpperCase() + q.slice(1);
+        const rows = getSettings().homeRows.concat([{ type: 'search', title, q }]);
         setSetting('homeRows', rows);
-        toast('Added “' + q + '” to Home');
-        render('add');
+        toast('Added “' + title + '” to Home');
+        render('add-name');
       },
     });
+    add('add-name', nameInput);
     add('add', input);
     if (refocus) focus(refocus);
   }

@@ -38,3 +38,19 @@ func TestMuxedAudioKeepsOneLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestPickMuxedAudioPrefersCheapestAAC(t *testing.T) {
+	master := muxedMaster + `#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS="mp4a.40.2,avc1.4D401F",RESOLUTION=1280x720,YT-EXT-XTAGS="ChEKBWFjb250EghvcmlnaW5hbAoKCgRsYW5nEgJydQ",YT-EXT-AUDIO-CONTENT-ID="ru.4"
+https://manifest.googlevideo.com/ru/720
+#EXT-X-STREAM-INF:BANDWIDTH=3,CODECS="mp4a.40.2,avc1.4D401E",RESOLUTION=640x360,YT-EXT-XTAGS="ChEKBWFjb250EghvcmlnaW5hbAoKCgRsYW5nEgJydQ",YT-EXT-AUDIO-CONTENT-ID="ru.4"
+https://manifest.googlevideo.com/ru/360
+#EXT-X-STREAM-INF:BANDWIDTH=3,CODECS="mp4a.40.2,avc1.4D401E",RESOLUTION=640x360,YT-EXT-XTAGS="ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVlbi1VUw",YT-EXT-AUDIO-CONTENT-ID="en-US.10"
+https://manifest.googlevideo.com/en/360
+`
+	if got := pickMuxedAudio(master); got != "https://manifest.googlevideo.com/ru/360" {
+		t.Fatalf("picked %q", got)
+	}
+	if got := pickMuxedAudio(muxedMaster); got != "https://manifest.googlevideo.com/ru/144" {
+		t.Fatalf("without AAC picked %q", got)
+	}
+}

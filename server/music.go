@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -590,6 +591,9 @@ func (s *server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	src := pickAudio(master)
 	if src == "" {
+		src = pickMuxedAudio(master)
+	}
+	if src == "" {
 		httpError(w, http.StatusNotFound, errors.New("no audio rendition"))
 		return
 	}
@@ -623,6 +627,36 @@ func pickAudio(master string) string {
 		}
 		if score > bestScore {
 			best, bestScore = m[1], score
+		}
+	}
+	return best
+}
+
+// pickMuxedAudio serves a manifest with no audio renditions, where every variant
+// carries its own audio: the cheapest one with full-band AAC, in the original
+// language. The video it also carries is never shown.
+func pickMuxedAudio(master string) string {
+	lang, muxed := muxedAudio(master, "")
+	lines := strings.Split(master, "\n")
+	best, bestBW, bestAAC := "", 0, false
+	for i := 0; i+1 < len(lines); i++ {
+		line := lines[i]
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		if l, _ := variantAudio(line); muxed && l != lang {
+			continue
+		}
+		uri := strings.TrimSpace(lines[i+1])
+		c := codecsAttr.FindStringSubmatch(line)
+		bw := bandwidthAttr.FindStringSubmatch(line)
+		if uri == "" || c == nil || bw == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(bw[1])
+		aac := strings.Contains(c[1], "mp4a.40.2")
+		if best == "" || (aac && !bestAAC) || (aac == bestAAC && n < bestBW) {
+			best, bestBW, bestAAC = uri, n, aac
 		}
 	}
 	return best

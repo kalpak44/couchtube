@@ -75,6 +75,7 @@ func newServer(cfg config, st *store, yt *ytdlp) *server {
 	}
 	s.cast = newCaster(cfg.castName, cfg.dataDir, s.client)
 	s.account = newAccount(cfg.dataDir, s.client)
+	s.account.browser = yt.webSession
 	return s
 }
 
@@ -462,7 +463,7 @@ func (s *server) handleMaster(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	maxHeight, _ := strconv.Atoi(r.URL.Query().Get("max"))
-	writePlaylist(w, rewriteMaster(body, r.URL.Query().Get("codec"), maxHeight))
+	writePlaylist(w, rewriteMaster(body, r.URL.Query().Get("codec"), maxHeight, r.URL.Query().Get("audio")))
 }
 
 func (s *server) handleVariants(w http.ResponseWriter, r *http.Request) {

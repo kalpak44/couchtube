@@ -32,7 +32,7 @@ func variants(out string) []string {
 func TestRewriteMasterPicksOneCodecFamily(t *testing.T) {
 	cases := map[string]string{"avc": "avc1", "vp9": "vp09.00", "hdr": "vp09.02", "bogus": "avc1"}
 	for profile, prefix := range cases {
-		v := variants(rewriteMaster(master, profile, 0))
+		v := variants(rewriteMaster(master, profile, 0, ""))
 		if len(v) != 1 || !strings.HasPrefix(v[0], prefix) {
 			t.Errorf("profile %s: got %v, want one %s variant", profile, v, prefix)
 		}
@@ -41,14 +41,14 @@ func TestRewriteMasterPicksOneCodecFamily(t *testing.T) {
 
 func TestRewriteMasterFallsBackBelowHeightCap(t *testing.T) {
 	// No HDR variant fits under 1080p, so it falls through to H.264.
-	v := variants(rewriteMaster(master, "hdr", 1080))
+	v := variants(rewriteMaster(master, "hdr", 1080, ""))
 	if len(v) != 1 || !strings.HasPrefix(v[0], "avc1") {
 		t.Fatalf("got %v", v)
 	}
 }
 
 func TestRewriteMasterProxiesAndMarksOriginalAudio(t *testing.T) {
-	out := rewriteMaster(master, "avc", 0)
+	out := rewriteMaster(master, "avc", 0, "")
 	if strings.Contains(out, "googlevideo.com") {
 		t.Error("an upstream URL escaped the proxy")
 	}

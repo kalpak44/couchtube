@@ -1,0 +1,40 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// The muxed form YouTube serves a signed-in web session: one variant per quality
+// and audio track, the dub and the original each baked in.
+const muxedMaster = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="mp4a.40.5,avc1.4D400C",RESOLUTION=256x144
+https://manifest.googlevideo.com/untagged/144
+#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="mp4a.40.5,avc1.4D400C",RESOLUTION=256x144,YT-EXT-XTAGS="ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVlbi1VUw",YT-EXT-AUDIO-CONTENT-ID="en-US.10"
+https://manifest.googlevideo.com/en/144
+#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="mp4a.40.5,avc1.4D400C",RESOLUTION=256x144,YT-EXT-XTAGS="ChEKBWFjb250EghvcmlnaW5hbAoKCgRsYW5nEgJydQ",YT-EXT-AUDIO-CONTENT-ID="ru.4"
+https://manifest.googlevideo.com/ru/144
+#EXT-X-STREAM-INF:BANDWIDTH=2,CODECS="mp4a.40.5,avc1.4D4015",RESOLUTION=426x240,YT-EXT-XTAGS="ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVlbi1VUw",YT-EXT-AUDIO-CONTENT-ID="en-US.10"
+https://manifest.googlevideo.com/en/240
+#EXT-X-STREAM-INF:BANDWIDTH=2,CODECS="mp4a.40.5,avc1.4D4015",RESOLUTION=426x240,YT-EXT-XTAGS="ChEKBWFjb250EghvcmlnaW5hbAoKCgRsYW5nEgJydQ",YT-EXT-AUDIO-CONTENT-ID="ru.4"
+https://manifest.googlevideo.com/ru/240
+`
+
+func keptURLs(out string) []string {
+	var urls []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "/api/hls/p?u=") {
+			u, _ := decodeURL(strings.TrimPrefix(l, "/api/hls/p?u="), manifestHost)
+			urls = append(urls, strings.TrimPrefix(u, "https://manifest.googlevideo.com/"))
+		}
+	}
+	return urls
+}
+
+func TestMuxedAudioKeepsOneLanguage(t *testing.T) {
+	for pref, want := range map[string]string{"": "ru/144 ru/240", "en": "en/144 en/240", "de": "ru/144 ru/240"} {
+		if got := strings.Join(keptURLs(rewriteMaster(muxedMaster, "avc", 0, pref)), " "); got != want {
+			t.Errorf("audio %q kept %q, want %q", pref, got, want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -54,19 +55,83 @@ var codecFallbacks = map[string][]string{
 
 // rewriteMaster keeps the variants of one codec family up to maxHeight, so hls.js
 // never switches codec mid-stream, and points every playlist URI at the proxy.
-func rewriteMaster(body, profile string, maxHeight int) string {
+func rewriteMaster(body, profile string, maxHeight int, audio string) string {
 	attempts, ok := codecFallbacks[profile]
 	if !ok {
 		attempts = codecFallbacks["avc"]
 	}
+	lang, muxed := muxedAudio(body, audio)
+	keep := func(line string) bool {
+		if !muxed {
+			return true
+		}
+		l, _ := variantAudio(line)
+		return l == lang
+	}
 	for _, attempt := range append(attempts, "") {
-		out, n := filterMaster(body, attempt, maxHeight)
+		out, n := filterMaster(body, attempt, maxHeight, keep)
 		if n > 0 {
 			return out
 		}
 	}
-	out, _ := filterMaster(body, "", 0)
+	out, _ := filterMaster(body, "", 0, keep)
 	return out
+}
+
+var (
+	audioIDAttr = regexp.MustCompile(`YT-EXT-AUDIO-CONTENT-ID="([^".]+)`)
+	xtagsAttr   = regexp.MustCompile(`YT-EXT-XTAGS="([^"]+)"`)
+)
+
+// variantAudio is the language baked into a variant, and whether it is the
+// original track rather than a dub.
+func variantAudio(line string) (string, bool) {
+	m := audioIDAttr.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	original := false
+	if x := xtagsAttr.FindStringSubmatch(line); x != nil {
+		tags, _ := base64.RawStdEncoding.DecodeString(strings.TrimRight(x[1], "="))
+		original = bytes.Contains(tags, []byte("original"))
+	}
+	return m[1], original
+}
+
+// muxedAudio picks one language when the manifest repeats every quality per
+// audio track with the audio baked in: left mixed, the player switches between
+// languages as it switches quality. The preferred language wins, then the
+// original track.
+func muxedAudio(body, pref string) (string, bool) {
+	var langs []string
+	original := ""
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			continue
+		}
+		l, orig := variantAudio(line)
+		if l == "" {
+			continue
+		}
+		langs = append(langs, l)
+		if orig && original == "" {
+			original = l
+		}
+	}
+	if len(langs) == 0 {
+		return "", false
+	}
+	if pref != "" {
+		for _, l := range langs {
+			if strings.EqualFold(l, pref) || strings.HasPrefix(strings.ToLower(l), strings.ToLower(pref)+"-") {
+				return l, true
+			}
+		}
+	}
+	if original != "" {
+		return original, true
+	}
+	return langs[0], true
 }
 
 // The manifest's own subtitle renditions point at hosts the proxy refuses;
@@ -146,7 +211,7 @@ func audioDefault(line string, hasOriginal bool) string {
 	return defaultAttr.ReplaceAllString(line, want)
 }
 
-func filterMaster(body, codec string, maxHeight int) (string, int) {
+func filterMaster(body, codec string, maxHeight int, keep func(string) bool) (string, int) {
 	var b strings.Builder
 	kept := 0
 	hasOriginal := strings.Contains(strings.ToLower(body), "original\",")
@@ -160,7 +225,7 @@ func filterMaster(body, codec string, maxHeight int) (string, int) {
 				next = strings.TrimSpace(lines[i+1])
 				i++
 			}
-			if !variantMatches(line, codec, maxHeight) || next == "" {
+			if !variantMatches(line, codec, maxHeight) || !keep(line) || next == "" {
 				continue
 			}
 			kept++

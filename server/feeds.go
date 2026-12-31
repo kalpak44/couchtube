@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -309,6 +310,9 @@ type watchSession struct {
 	lastPos   float64
 	started   bool
 	created   time.Time
+	// web marks tracking URLs issued to the browser session, which only that
+	// session's cookies can ping.
+	web bool
 }
 
 type watchReporter struct {
@@ -337,20 +341,24 @@ func (a *account) session(id string) (*watchSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	pt, _ := out["playbackTracking"].(map[string]any)
-	base := func(k string) string {
-		m, _ := pt[k].(map[string]any)
-		s, _ := m["baseUrl"].(string)
-		return s
+	web := false
+	if trackingURL(out, "videostatsPlaybackUrl") == "" && a.browser != nil {
+		if ws, ok := a.browser(); ok {
+			if wout, werr := a.webPlayer(ws, id); werr == nil {
+				out, web = wout, true
+			}
+		}
 	}
 	s := &watchSession{
 		cpn:       randomCPN(),
-		playback:  base("videostatsPlaybackUrl"),
-		watchtime: base("videostatsWatchtimeUrl"),
+		playback:  trackingURL(out, "videostatsPlaybackUrl"),
+		watchtime: trackingURL(out, "videostatsWatchtimeUrl"),
 		created:   time.Now(),
+		web:       web,
 	}
 	if s.playback == "" {
-		return nil, fmt.Errorf("no playback tracking for %s", id)
+		status, _ := out["playabilityStatus"].(map[string]any)
+		return nil, fmt.Errorf("no playback tracking for %s: %s %s", id, str(status, "status"), str(status, "reason"))
 	}
 	a.watch.mu.Lock()
 	a.watch.sessions[id] = s
@@ -358,7 +366,14 @@ func (a *account) session(id string) (*watchSession, error) {
 	return s, nil
 }
 
-func (a *account) ping(base string, params url.Values) error {
+func trackingURL(player map[string]any, key string) string {
+	pt, _ := player["playbackTracking"].(map[string]any)
+	m, _ := pt[key].(map[string]any)
+	s, _ := m["baseUrl"].(string)
+	return s
+}
+
+func (a *account) ping(s *watchSession, base string, params url.Values) error {
 	u, err := url.Parse(base)
 	if err != nil {
 		return err
@@ -368,13 +383,21 @@ func (a *account) ping(base string, params url.Values) error {
 		q[k] = v
 	}
 	u.RawQuery = q.Encode()
-	token, err := a.accessToken()
-	if err != nil {
-		return err
-	}
 	req, _ := http.NewRequest(http.MethodGet, u.String(), nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", tvUserAgent)
+	if s.web {
+		ws, ok := a.browser()
+		if !ok {
+			return errors.New("playback cookies were removed")
+		}
+		ws.sign(req)
+	} else {
+		token, err := a.accessToken()
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("User-Agent", tvUserAgent)
+	}
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return err
@@ -403,7 +426,7 @@ func (a *account) reportWatch(id string, pos, dur float64) error {
 	s.lastPos = pos
 	a.watch.mu.Unlock()
 	if first {
-		if err := a.ping(s.playback, common); err != nil {
+		if err := a.ping(s, s.playback, common); err != nil {
 			return err
 		}
 	}
@@ -414,5 +437,5 @@ func (a *account) reportWatch(id string, pos, dur float64) error {
 	for k, v := range common {
 		wt[k] = v
 	}
-	return a.ping(s.watchtime, wt)
+	return a.ping(s, s.watchtime, wt)
 }

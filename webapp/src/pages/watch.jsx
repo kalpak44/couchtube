@@ -89,12 +89,12 @@ class Session {
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.applyAudioPreference());
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.change());
       hls.on(Hls.Events.ERROR, (_, d) => this.onError(d));
-      hls.loadSource('/api/hls/' + this.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0));
+      hls.loadSource('/api/hls/' + this.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || ''));
       hls.attachMedia(v);
     } else {
       // Safari plays HLS itself.
       const src = this.info.hls
-        ? '/api/hls/' + this.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0)
+        ? '/api/hls/' + this.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || '')
         : '/api/stream/' + this.id;
       v.src = src;
       if (start > 0) v.addEventListener('loadedmetadata', () => (v.currentTime = start), { once: true });

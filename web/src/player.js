@@ -255,7 +255,7 @@ class Player {
     this.speedBtn.__label.textContent = v.playbackRate + 'x';
     this.codec = profile || pickCodec(s.codec);
     this.wantLevel = height ? { height, fps } : null;
-    const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0);
+    const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || '');
 
     if (info.hls && Hls.isSupported()) {
       const hls = (this.hls = new Hls({
@@ -286,7 +286,7 @@ class Player {
       hls.loadSource(url);
       hls.attachMedia(v);
     } else if (info.hls && v.canPlayType('application/vnd.apple.mpegurl')) {
-      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0), start);
+      this.nativeSource('/api/hls/' + info.id + '/master.m3u8?codec=avc&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || ''), start);
     } else if (info.progressive) {
       this.nativeSource('/api/stream/' + info.id, start);
     } else {

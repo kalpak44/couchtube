@@ -58,6 +58,8 @@ type account struct {
 	pending *devicePending
 	attempt int
 	watch   watchReporter
+	// browser is the uploaded cookie session, used where the TV token falls short.
+	browser func() (webSession, bool)
 
 	subsCache []string
 	subsAt    time.Time

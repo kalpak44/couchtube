@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
-import { CODEC_NAMES, pickCodecReason, support } from '../../../web/src/media.js';
+import { support } from '../../../web/src/media.js';
 import { SB_CATEGORIES, getAccount, getSettings, refreshAccount, setSetting } from '../../../web/src/state.js';
 import { Avatar } from '../components.jsx';
 import { toast } from '../lib.js';
@@ -66,7 +66,6 @@ export function SettingsPage({ onSignIn }) {
   useEffect(() => {
     api.castCode().then(setCast).catch(() => {});
   }, []);
-  const pick = pickCodecReason(s.codec);
   const sup = support();
   const yes = (v) => (v === null ? 'unknown' : v ? 'yes' : 'no');
 
@@ -167,18 +166,6 @@ export function SettingsPage({ onSignIn }) {
       </div>
 
       <h2>Playback</h2>
-      <Select
-        label="Video format"
-        sub={'Plays as ' + CODEC_NAMES[pick.codec] + (pick.why ? ': ' + pick.why : '')}
-        value={s.codec}
-        options={[
-          ['auto', 'Automatic'],
-          ['hdr', 'HDR (VP9.2)'],
-          ['vp9', 'VP9'],
-          ['avc', 'H.264'],
-        ]}
-        onChange={(v) => set('codec', v)}
-      />
       <div class="setting">
         <span class="setting-text">
           <span>This screen</span>
@@ -197,7 +184,6 @@ export function SettingsPage({ onSignIn }) {
         ]}
         onChange={(v) => set('quality', v)}
       />
-      <Toggle label="Show all qualities" sub="Lists every quality YouTube has, even ones this browser does not report" value={s.forceAll} onChange={(v) => set('forceAll', v)} />
       <Select
         label="Maximum quality"
         value={s.maxHeight}

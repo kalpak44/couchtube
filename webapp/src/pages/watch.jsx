@@ -1,7 +1,7 @@
 import Hls from 'hls.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../web/src/api.js';
-import { PROFILE_NAMES, PROFILE_RANK, pickCodec } from '../../../web/src/media.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, profileOf } from '../../../web/src/media.js';
 import { pauseMusic } from '../../../web/src/music.js';
 import { SB_CATEGORIES, getSettings, isSubscribed, recordProgress, toggleSub } from '../../../web/src/state.js';
 import { fmtAge, fmtCount, fmtDuration, fmtViews } from '../../../web/src/util.js';
@@ -69,7 +69,7 @@ class Session {
   attach(start, profile, height, fps) {
     const s = getSettings();
     const v = this.video;
-    this.codec = profile || pickCodec(s.codec);
+    this.codec = profile || BEST_PROFILE;
     v.playbackRate = s.speed || 1;
     if (this.info.hls && Hls.isSupported()) {
       const hls = (this.hls = new Hls({
@@ -80,6 +80,8 @@ class Session {
         capLevelToPlayerSize: false,
       }));
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        // The server answers with the best format the video has, not always the one asked for.
+        this.codec = profileOf(hls.levels.length && hls.levels[0].videoCodec) || this.codec;
         const want = height ? this.levelIndex(height, fps) : s.quality !== 'auto' ? this.bestLevel() : -1;
         if (want >= 0) hls.currentLevel = want;
         v.play().catch(() => {});
@@ -121,10 +123,11 @@ class Session {
         this.detach();
         this.attach(t);
       });
-    } else if (this.lastGood && this.codec !== this.lastGood) {
-      toast('This browser cannot play ' + PROFILE_NAMES[this.codec] + '; back to ' + PROFILE_NAMES[this.lastGood]);
+    } else if (this.lastGood ? this.codec !== this.lastGood : FALLBACK[this.codec]) {
+      const to = this.lastGood || FALLBACK[this.codec];
+      toast('This browser cannot play ' + PROFILE_NAMES[this.codec] + '; trying ' + PROFILE_NAMES[to]);
       this.detach();
-      this.attach(t, this.lastGood);
+      this.attach(t, to);
     } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) {
       this.recovered = true;
       this.hls.recoverMediaError();
@@ -154,11 +157,11 @@ class Session {
     return best;
   }
 
-  // qualities lists every variant when "Show all qualities" is on, otherwise
-  // the levels of the format being played.
+  // qualities lists every variant YouTube has, or the levels of the format
+  // being played until that list arrives.
   qualities() {
     if (!this.hls) return [];
-    if (getSettings().forceAll && this.variants.length) {
+    if (this.variants.length) {
       return this.variants
         .slice()
         .sort((a, b) => b.height - a.height || PROFILE_RANK[b.profile] - PROFILE_RANK[a.profile] || b.fps - a.fps)

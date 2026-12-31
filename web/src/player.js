@@ -5,7 +5,7 @@ import { pauseMusic } from './music.js';
 import { h, clear, icon, setIcon } from './dom.js';
 import { currentFocus, focus, onFocusChange, popLayer, pushLayer, topLayer } from './nav.js';
 import { SB_CATEGORIES, getSettings, historyEntry, isSubscribed, recordProgress, toggleSub } from './state.js';
-import { CODEC_NAMES, PROFILE_NAMES, PROFILE_RANK, canPlay, pickCodec, pickCodecReason } from './media.js';
+import { BEST_PROFILE, FALLBACK, PROFILE_NAMES, PROFILE_RANK, canPlay, profileOf } from './media.js';
 import { card, openMenu, spinner, toast } from './ui.js';
 import { fmtAge, fmtDuration, fmtViews, thumb } from './util.js';
 
@@ -24,7 +24,7 @@ export function activePlayer() {
   return active;
 }
 
-export { support, CODEC_NAMES, pickCodecReason } from './media.js';
+export { support } from './media.js';
 
 export function play(queue, index, opts) {
   pauseMusic();
@@ -253,7 +253,7 @@ class Player {
     const v = this.video;
     v.playbackRate = s.speed || 1;
     this.speedBtn.__label.textContent = v.playbackRate + 'x';
-    this.codec = profile || pickCodec(s.codec);
+    this.codec = profile || BEST_PROFILE;
     this.wantLevel = height ? { height, fps } : null;
     const url = '/api/hls/' + info.id + '/master.m3u8?codec=' + this.codec + '&max=' + (s.maxHeight || 0) + '&audio=' + encodeURIComponent(s.audioLang || '');
 
@@ -277,6 +277,8 @@ class Player {
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.syncAudio());
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         this.reports = 0;
+        // The server answers with the best format the video has, not always the one asked for.
+        this.codec = profileOf(hls.levels.length && hls.levels[0].videoCodec) || this.codec;
         this.report('levels', hls.levels.map((l) => l.height + ':' + l.codecSet).join(' '), 'quality=' + s.quality, 'codec=' + this.codec, navigator.userAgent);
         if (this.wantLevel) {
           const i = this.levelIndex(this.wantLevel.height, this.wantLevel.fps);
@@ -357,12 +359,14 @@ class Player {
       } else {
         this.fail('Network error while loading the video');
       }
-    } else if (this.lastGood && this.codec !== this.lastGood) {
-      // A quality picked from the full list that this TV cannot decode.
-      toast('This TV cannot play ' + PROFILE_NAMES[this.codec] + '; back to ' + PROFILE_NAMES[this.lastGood]);
+    } else if (this.lastGood ? this.codec !== this.lastGood : FALLBACK[this.codec]) {
+      // A format this TV cannot decode: back to the last one that played, or
+      // down to the next format.
+      const to = this.lastGood || FALLBACK[this.codec];
+      toast('This TV cannot play ' + PROFILE_NAMES[this.codec] + '; trying ' + PROFILE_NAMES[to]);
       const t = this.video.currentTime;
       this.detach();
-      this.attach(t, this.lastGood);
+      this.attach(t, to);
     } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) {
       this.recovered = true;
       this.hls.recoverMediaError();
@@ -794,31 +798,7 @@ class Player {
       toast('Quality is fixed for this stream');
       return;
     }
-    if (getSettings().forceAll) return this.allQualitiesMenu();
-    const seen = {};
-    const options = [{ label: 'Auto', value: -1 }];
-    this.hls.levels
-      .map((l, i) => ({ l, i }))
-      .sort((a, b) => b.l.height - a.l.height || b.l.bitrate - a.l.bitrate)
-      .forEach(({ l, i }) => {
-        const label = levelLabel(l);
-        if (seen[label]) return;
-        seen[label] = true;
-        const hdr = l.videoRange === 'PQ' || l.videoRange === 'HLG';
-        options.push({ label, value: i, sub: (hdr ? 'HDR • ' : '') + (l.bitrate / 1e6).toFixed(1) + ' Mbps' });
-      });
-    const pick = pickCodecReason(getSettings().codec);
-    const hdrSeen = this.hls.levels.some((l) => l.videoRange === 'PQ' || l.videoRange === 'HLG');
-    openMenu({
-      title: 'Quality',
-      subtitle: 'Format: ' + CODEC_NAMES[pick.codec] + (pick.why ? ' — ' + pick.why : '') + (pick.codec === 'hdr' && !hdrSeen ? ' — this video has no HDR' : ''),
-      options,
-      current: this.hls.autoLevelEnabled ? -1 : this.hls.currentLevel,
-      onSelect: (v) => {
-        this.hls.currentLevel = v;
-        this.syncQuality();
-      },
-    });
+    return this.allQualitiesMenu();
   }
 
   async allQualitiesMenu() {

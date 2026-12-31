@@ -4,14 +4,8 @@ import { openAccount } from '../account.js';
 import { focus } from '../nav.js';
 import { SB_CATEGORIES, getAccount, getSettings, setSetting } from '../state.js';
 import { openMenu, toast } from '../ui.js';
-import { CODEC_NAMES, pickCodecReason, support } from '../player.js';
+import { support } from '../player.js';
 
-const CODECS = [
-  { value: 'auto', label: 'Automatic', sub: 'HDR when the TV supports it, otherwise the best SDR' },
-  { value: 'hdr', label: 'HDR (VP9.2)', sub: 'Up to 4K HDR, falls back to SDR' },
-  { value: 'vp9', label: 'VP9', sub: 'Up to 4K SDR' },
-  { value: 'avc', label: 'H.264', sub: 'Most compatible, up to 1080p' },
-];
 const HEIGHTS = [0, 2160, 1440, 1080, 720, 480];
 const LANGS = [
   ['', 'Original'],
@@ -109,8 +103,6 @@ export function settingsScreen() {
     add('ui', rowEl('Phone and computer layout', 'Open', () => (location.href = '/?ui=web'), 'For browsers with a mouse or a touch screen'));
 
     list.appendChild(h('h2', { class: 'section-title' }, 'Playback'));
-    const pick = pickCodecReason(s.codec);
-    add('codec', rowEl('Video format', label(CODECS, s.codec), choose('Video format', 'codec', CODECS), 'Plays as ' + CODEC_NAMES[pick.codec] + (pick.why ? ': ' + pick.why : '')));
     const sup = support();
     const yes = (v) => (v === null ? 'unknown' : v ? 'yes' : 'no');
     add(
@@ -120,18 +112,6 @@ export function settingsScreen() {
         sup.pixels,
         () => {},
         'H.264 ' + yes(sup.h264) + ' · VP9 ' + yes(sup.vp9) + ' · VP9 HDR ' + yes(sup.vp9hdr) + ' · AV1 ' + yes(sup.av1) + ' · HDR display ' + yes(sup.hdrScreen),
-      ),
-    );
-    add(
-      'forceAll',
-      rowEl(
-        'Show all qualities',
-        s.forceAll ? 'On' : 'Off',
-        () => {
-          setSetting('forceAll', !getSettings().forceAll);
-          render('forceAll');
-        },
-        'Lists every quality YouTube has, even ones this TV does not report; one it cannot play falls back',
       ),
     );
     const starts = [

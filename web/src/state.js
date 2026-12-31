@@ -13,8 +13,6 @@ export const SB_CATEGORIES = [
 ];
 
 export const DEFAULTS = {
-  codec: 'auto',
-  forceAll: true,
   quality: 'best',
   maxHeight: 0,
   audioLang: '',
